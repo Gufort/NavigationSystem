@@ -45,3 +45,14 @@ sysinfo.txt
 .vs/
 .idea/
 .vscode/
+
+# Additional generated files and local caches
+*.slnx
+/.utmp/
+/.gradle/
+/*.log
+/*.dmp
+
+# OS metadata
+.DS_Store
+Thumbs.db

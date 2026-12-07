@@ -1,0 +1,96 @@
+{
+    "version": 1,
+    "distance": {
+        "nearStart": 1.0,
+        "nearEnd": 3.2,
+        "farStart": 2.5,
+        "farEnd": 5.0
+    },
+    "goal": {
+        "turnFullAngle": 44.0,
+        "headingSlowdownAngle": 110.0,
+        "arrivalSlowdownDistance": 1.2
+    },
+    "avoidance": {
+        "entryDistance": 2.8,
+        "stagnationSeconds": 7.0,
+        "progressDistance": 0.25,
+        "initialTurnDegrees": 85.0,
+        "recoveryTurnDegrees": 170.0,
+        "loopSampleSeconds": 1.0,
+        "loopMinimumAge": 14.0,
+        "loopDistanceTolerance": 0.45,
+        "loopAngleTolerance": 12.0,
+        "loopHistoryCapacity": 180,
+        "exitProgressDistance": 0.8,
+        "exitGoalAngle": 25.0,
+        "exitFrontDistance": 3.0,
+        "wallDistance": 1.5,
+        "wallGain": 45.0,
+        "maxWallTowardTurn": 25.0,
+        "maxWallAwayTurn": 100.0,
+        "frontTurnDistance": 2.2,
+        "frontTurnRate": 110.0,
+        "initialTurnRate": 90.0,
+        "stopDistance": 1.35,
+        "wallSpeed": 1.15
+    },
+    "rules": [
+        {
+            "id": "front_near",
+            "label": "Спереди близко → низкая скорость",
+            "input": "front.near",
+            "output": "speed",
+            "value": 0.65,
+            "weight": 1.0
+        },
+        {
+            "id": "front_medium",
+            "label": "Средняя дистанция → осторожное движение",
+            "input": "front.medium",
+            "output": "speed",
+            "value": 1.5,
+            "weight": 1.0
+        },
+        {
+            "id": "front_far",
+            "label": "Спереди далеко → двигаться к цели",
+            "input": "front.far",
+            "output": "speed",
+            "value": 2.6,
+            "weight": 1.0
+        },
+        {
+            "id": "goal_left",
+            "label": "Цель слева → поворот влево",
+            "input": "goal.left",
+            "output": "turn",
+            "value": 110.0,
+            "weight": 1.0
+        },
+        {
+            "id": "goal_right",
+            "label": "Цель справа → поворот вправо",
+            "input": "goal.right",
+            "output": "turn",
+            "value": -110.0,
+            "weight": 1.0
+        },
+        {
+            "id": "goal_aligned",
+            "label": "Цель прямо → сохранять курс",
+            "input": "goal.aligned",
+            "output": "turn",
+            "value": 0.0,
+            "weight": 1.0
+        },
+        {
+            "id": "escape",
+            "label": "Обход / ловушка → следовать вдоль стены",
+            "input": "escape",
+            "output": "wallFollow",
+            "value": 1.0,
+            "weight": 1.0
+        }
+    ]
+}
