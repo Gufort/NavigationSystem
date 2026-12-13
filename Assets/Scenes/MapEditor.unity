@@ -8537,7 +8537,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "\u041a\u043b\u0438\u043a \u2014 \u0434\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0441\u0442\u0435\u043d\u0443"
+  m_text: "\u0421\u0442\u0435\u043d: 0"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: e38bd26b8017e1d44bad13da7f3570c1, type: 2}
   m_sharedMaterial: {fileID: -4207541752114048225, guid: e38bd26b8017e1d44bad13da7f3570c1, type: 2}

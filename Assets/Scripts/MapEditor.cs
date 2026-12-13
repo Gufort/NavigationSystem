@@ -190,7 +190,7 @@ namespace Navigation
             heightLabel.text = $"{size.y:0.0} м";
             float degrees = selected == car ? car.transform.eulerAngles.z : angle;
             angleLabel.text = $"{Mathf.DeltaAngle(0, degrees):0}°";
-            status.text = $"Стен: {walls.Count}      WASD для движения    •    Клик добавляет стену    •    Мышью можно перемещать объекты";
+            status.text = $"Стен: {walls.Count}";
         }
 
         public void NewWall()

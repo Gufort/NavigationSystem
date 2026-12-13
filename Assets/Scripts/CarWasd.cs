@@ -12,8 +12,8 @@ namespace Navigation
         private Rigidbody2D body;
         private Vector2 initialPosition;
         private float initialRotation;
-        private float drive;
-        private float turn;
+        private Vector2 held;
+        private Vector2 pressed;
 
         private void Awake()
         {
@@ -34,16 +34,28 @@ namespace Navigation
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null)
             {
-                drive = turn = 0f;
+                held = pressed = Vector2.zero;
                 return;
             }
 
-            drive = keyboard.wKey.ReadValue() - keyboard.sKey.ReadValue();
-            turn = keyboard.aKey.ReadValue() - keyboard.dKey.ReadValue();
+            held.x = keyboard.wKey.ReadValue() - keyboard.sKey.ReadValue();
+            held.y = keyboard.aKey.ReadValue() - keyboard.dKey.ReadValue();
+
+         
+            if (keyboard.wKey.wasPressedThisFrame || keyboard.sKey.wasPressedThisFrame)
+                pressed.x = (keyboard.wKey.wasPressedThisFrame ? 1 : 0) - (keyboard.sKey.wasPressedThisFrame ? 1 : 0);
+            if (keyboard.aKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame)
+                pressed.y = (keyboard.aKey.wasPressedThisFrame ? 1 : 0) - (keyboard.dKey.wasPressedThisFrame ? 1 : 0);
         }
 
         private void FixedUpdate()
         {
+            float drive = held.x != 0f ? held.x : pressed.x;
+            float turn = held.y != 0f ? held.y : pressed.y;
+            pressed = Vector2.zero;
+            if ((drive != 0f || turn != 0f) && body.IsSleeping())
+                body.WakeUp();
+
             body.linearVelocity = (Vector2)transform.right * (drive * speed);
             body.angularVelocity = turn * turnSpeed;
         }
@@ -55,7 +67,7 @@ namespace Navigation
 
         private void StopMoving()
         {
-            drive = turn = 0f;
+            held = pressed = Vector2.zero;
             body.linearVelocity = Vector2.zero;
             body.angularVelocity = 0f;
         }
