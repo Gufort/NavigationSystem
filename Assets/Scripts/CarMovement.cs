@@ -17,8 +17,14 @@ namespace Navigation
         private float braking = 4f;
         [SerializeField, Min(0.01f), Tooltip("Замедление при движении накатом, м/с²")]
         private float coastDeceleration = 0.8f;
-        [SerializeField, Min(0.01f), Tooltip("Радиус поворота в метрах")]
+        [SerializeField, Min(0.01f), Tooltip("Радиус поворота при полном повороте руля без скольжения, м")]
         private float turnRadius = 1.4323945f;
+        [SerializeField, Min(0.01f), Tooltip("Время от центра до полного поворота руля, с")]
+        private float steeringTime = 0.35f;
+        [SerializeField, Min(0.01f), Tooltip("Время возврата руля из крайнего положения в центр, с")]
+        private float steeringReturnTime = 0.25f;
+        [SerializeField, Min(0f), Tooltip("Время затухания бокового скольжения, с. При 0 скольжения нет")]
+        private float slipDecayTime = 0.08f;
         [SerializeField, Range(0f, 45f)] private float maxSlideAngle = 35f;
         [SerializeField, Min(0f)] private float wallAlignSpeed = 180f;
         [SerializeField, Range(0f, 1f)] private float wallFriction = 0.15f;
@@ -28,6 +34,7 @@ namespace Navigation
         private Vector2 initialPosition;
         private float initialRotation;
         private Vector2 command;
+        private float steering;
         private readonly ContactPoint2D[] contacts = new ContactPoint2D[8];
 
         public event System.Action PositionReset;
@@ -71,21 +78,28 @@ namespace Navigation
             if ((drive != 0f || turn != 0f) && body.IsSleeping())
                 body.WakeUp();
 
+            float dt = Time.fixedDeltaTime;
+            float steeringDuration = turn == 0f ? steeringReturnTime : steeringTime;
+            steering = Mathf.MoveTowards(steering, turn, dt / steeringDuration);
+
             Vector2 forward = transform.right;
             float currentSpeed = Vector2.Dot(body.linearVelocity, forward);
-            float nextSpeed = CalculateSpeed(currentSpeed, drive, Time.fixedDeltaTime);
+            float nextSpeed = CalculateSpeed(currentSpeed, drive, dt);
             if (nextSpeed == 0f)
             {
-                StopMoving();
+                body.linearVelocity = Vector2.zero;
+                body.angularVelocity = 0f;
                 return;
             }
 
-            Vector2 moveDir = forward * Mathf.Sign(nextSpeed);
-            float effectiveTurn = nextSpeed < 0f ? -turn : turn;
-            float angularVel = turn * (nextSpeed / turnRadius) * Mathf.Rad2Deg;
-            Vector2 finalVelocity = forward * nextSpeed;
 
-            ProcessWallContact(moveDir, effectiveTurn, ref angularVel, ref finalVelocity);
+            Vector2 lateralVelocity = body.linearVelocity - forward * currentSpeed;
+            float retention = slipDecayTime > 0f ? Mathf.Exp(-dt / slipDecayTime) : 0f;
+            Vector2 finalVelocity = forward * nextSpeed + lateralVelocity * retention;
+            float effectiveTurn = nextSpeed < 0f ? -steering : steering;
+            float angularVel = steering * (nextSpeed / turnRadius) * Mathf.Rad2Deg;
+
+            ProcessWallContact(finalVelocity.normalized, effectiveTurn, ref angularVel, ref finalVelocity);
             body.linearVelocity = finalVelocity;
             body.angularVelocity = angularVel;
         }
@@ -154,6 +168,7 @@ namespace Navigation
         public void StopMoving()
         {
             command = Vector2.zero;
+            steering = 0f;
             body.linearVelocity = Vector2.zero;
             body.angularVelocity = 0f;
         }
