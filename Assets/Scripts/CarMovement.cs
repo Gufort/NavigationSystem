@@ -28,6 +28,9 @@ namespace Navigation
         private Vector2 initialPosition;
         private float initialRotation;
         private Vector2 command;
+        private float navigationDrive;
+        private float navigationTurnRate;
+        private bool navigationRequested;
         private readonly ContactPoint2D[] contacts = new ContactPoint2D[8];
 
         public event System.Action PositionReset;
@@ -62,13 +65,32 @@ namespace Navigation
         public void Left() => command.y += 1f;
         public void Right() => command.y -= 1f;
 
+        public float MaxSpeed => speed;
+
+        /// <summary>Управление автопилотом: газ в долях максимальной скорости и желаемый поворот, °/с.</summary>
+        public void Navigate(float drive, float turnRate)
+        {
+            navigationDrive = Mathf.Clamp(drive, -1f, 1f);
+            navigationTurnRate = turnRate;
+            navigationRequested = true;
+        }
+
+        public void StopNavigating()
+        {
+            navigationRequested = false;
+            navigationDrive = 0f;
+            navigationTurnRate = 0f;
+        }
+
         private void FixedUpdate()
         {
-            float drive = Mathf.Clamp(command.x, -1f, 1f);
+            bool navigating = navigationRequested;
+            navigationRequested = false;
+            float drive = navigating ? navigationDrive : Mathf.Clamp(command.x, -1f, 1f);
             float turn = Mathf.Clamp(command.y, -1f, 1f);
             command = Vector2.zero;
 
-            if ((drive != 0f || turn != 0f) && body.IsSleeping())
+            if ((drive != 0f || turn != 0f || navigationTurnRate != 0f) && body.IsSleeping())
                 body.WakeUp();
 
             Vector2 forward = transform.right;
@@ -81,8 +103,20 @@ namespace Navigation
             }
 
             Vector2 moveDir = forward * Mathf.Sign(nextSpeed);
-            float effectiveTurn = nextSpeed < 0f ? -turn : turn;
-            float angularVel = turn * (nextSpeed / turnRadius) * Mathf.Rad2Deg;
+            float effectiveTurn;
+            float angularVel;
+            if (navigating)
+            {
+                // Автопилот задаёт желаемую угловую скорость, радиус поворота ограничивает её.
+                float maxTurnRate = Mathf.Abs(nextSpeed) / turnRadius * Mathf.Rad2Deg;
+                angularVel = Mathf.Clamp(navigationTurnRate, -maxTurnRate, maxTurnRate);
+                effectiveTurn = Mathf.Abs(angularVel) < 0.01f ? 0f : Mathf.Sign(angularVel);
+            }
+            else
+            {
+                effectiveTurn = nextSpeed < 0f ? -turn : turn;
+                angularVel = turn * (nextSpeed / turnRadius) * Mathf.Rad2Deg;
+            }
             Vector2 finalVelocity = forward * nextSpeed;
 
             ProcessWallContact(moveDir, effectiveTurn, ref angularVel, ref finalVelocity);
@@ -154,6 +188,9 @@ namespace Navigation
         public void StopMoving()
         {
             command = Vector2.zero;
+            navigationRequested = false;
+            navigationDrive = 0f;
+            navigationTurnRate = 0f;
             body.linearVelocity = Vector2.zero;
             body.angularVelocity = 0f;
         }

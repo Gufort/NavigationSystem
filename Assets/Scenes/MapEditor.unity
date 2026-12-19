@@ -317,6 +317,7 @@ GameObject:
   - component: {fileID: 161915866}
   - component: {fileID: 161915867}
   - component: {fileID: 161915868}
+  - component: {fileID: 161915869}
   m_Layer: 0
   m_Name: Car
   m_TagString: Untagged
@@ -370,6 +371,23 @@ MonoBehaviour:
   color: {r: 0.157, g: 0.455, b: 0.855, a: 0.824}
   width: 0.055
   pointSpacing: 0.08
+--- !u!114 &161915869
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 161915862}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a7f3c2d18b4e4f6a9c0d1e2f3a4b5c6d, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Navigation.FuzzyAutopilot
+  sensors: {fileID: 3000000002}
+  goal: {fileID: 674840881}
+  startLabel: {fileID: 41012}
+  reverseCrawl: 0.5
+  arrivalDistance: 0.5
 --- !u!50 &161915863
 Rigidbody2D:
   serializedVersion: 5
@@ -8768,11 +8786,23 @@ MonoBehaviour:
     m_PressedTrigger: Pressed
     m_SelectedTrigger: Selected
     m_DisabledTrigger: Disabled
-  m_Interactable: 0
+  m_Interactable: 1
   m_TargetGraphic: {fileID: 41002}
   m_OnClick:
     m_PersistentCalls:
-      m_Calls: []
+      m_Calls:
+      - m_Target: {fileID: 161915869}
+        m_TargetAssemblyTypeName: Navigation.FuzzyAutopilot, Assembly-CSharp
+        m_MethodName: ToggleNavigation
+        m_Mode: 1
+        m_Arguments:
+          m_ObjectArgument: {fileID: 0}
+          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
+          m_IntArgument: 0
+          m_FloatArgument: 0
+          m_StringArgument:
+          m_BoolArgument: 0
+        m_CallState: 2
 --- !u!1 &41010
 GameObject:
   m_ObjectHideFlags: 0
