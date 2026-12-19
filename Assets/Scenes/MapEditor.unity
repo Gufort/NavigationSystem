@@ -315,6 +315,7 @@ GameObject:
   - component: {fileID: 161915864}
   - component: {fileID: 161915863}
   - component: {fileID: 161915866}
+  - component: {fileID: 161915867}
   m_Layer: 0
   m_Name: Car
   m_TagString: Untagged
@@ -334,8 +335,24 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9ba6781642514ce08b02eebc446d4297, type: 3}
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::Navigation.CarWasd
+--- !u!114 &161915867
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 161915862}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5600e49b9cd14513a6fb78862ef55985, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Navigation.CarMovement
   speed: 3
-  turnSpeed: 120
+  reverseSpeed: 1.5
+  acceleration: 2
+  braking: 4
+  coastDeceleration: 0.8
+  turnRadius: 1.4323945
 --- !u!50 &161915863
 Rigidbody2D:
   serializedVersion: 5
@@ -8996,8 +9013,8 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls:
-      - m_Target: {fileID: 161915866}
-        m_TargetAssemblyTypeName: Navigation.CarWasd, Assembly-CSharp
+      - m_Target: {fileID: 161915867}
+        m_TargetAssemblyTypeName: Navigation.CarMovement, Assembly-CSharp
         m_MethodName: ResetPosition
         m_Mode: 1
         m_Arguments:

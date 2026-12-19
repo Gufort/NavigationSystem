@@ -1,0 +1,158 @@
+using UnityEngine;
+
+namespace Navigation
+{
+    [DefaultExecutionOrder(100)]
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(Rigidbody2D))]
+    public sealed class CarMovement : MonoBehaviour
+    {
+        [SerializeField, Min(0f), Tooltip("Максимальная скорость вперёд, м/с")]
+        private float speed = 3f;
+        [SerializeField, Min(0f), Tooltip("Максимальная скорость заднего хода, м/с")]
+        private float reverseSpeed = 1.5f;
+        [SerializeField, Min(0.01f), Tooltip("Ускорение, м/с²")]
+        private float acceleration = 2f;
+        [SerializeField, Min(0.01f), Tooltip("Замедление при нажатии противоположной клавиши, м/с²")]
+        private float braking = 4f;
+        [SerializeField, Min(0.01f), Tooltip("Замедление при движении накатом, м/с²")]
+        private float coastDeceleration = 0.8f;
+        [SerializeField, Min(0.01f), Tooltip("Радиус поворота в метрах")]
+        private float turnRadius = 1.4323945f;
+        [SerializeField, Range(0f, 45f)] private float maxSlideAngle = 35f;
+        [SerializeField, Min(0f)] private float wallAlignSpeed = 180f;
+        [SerializeField, Range(0f, 1f)] private float wallFriction = 0.15f;
+        [SerializeField, Range(0.05f, 1f)] private float turnIntoWallFactor = 0.35f;
+
+        private Rigidbody2D body;
+        private Vector2 initialPosition;
+        private float initialRotation;
+        private Vector2 command;
+        private readonly ContactPoint2D[] contacts = new ContactPoint2D[8];
+
+        private void Awake()
+        {
+            body = GetComponent<Rigidbody2D>();
+            body.gravityScale = 0f;
+            initialPosition = body.position;
+            initialRotation = body.rotation;
+
+            if (TryGetComponent<Collider2D>(out var col))
+            {
+                col.sharedMaterial = new PhysicsMaterial2D("CarLightFriction")
+                {
+                    friction = wallFriction,
+                    bounciness = 0f
+                };
+            }
+        }
+
+        public void ResetPosition()
+        {
+            StopMoving();
+            body.position = initialPosition;
+            body.rotation = initialRotation;
+        }
+
+        public void Forward() => command.x += 1f;
+        public void Back() => command.x -= 1f;
+        public void Left() => command.y += 1f;
+        public void Right() => command.y -= 1f;
+
+        private void FixedUpdate()
+        {
+            float drive = Mathf.Clamp(command.x, -1f, 1f);
+            float turn = Mathf.Clamp(command.y, -1f, 1f);
+            command = Vector2.zero;
+
+            if ((drive != 0f || turn != 0f) && body.IsSleeping())
+                body.WakeUp();
+
+            Vector2 forward = transform.right;
+            float currentSpeed = Vector2.Dot(body.linearVelocity, forward);
+            float nextSpeed = CalculateSpeed(currentSpeed, drive, Time.fixedDeltaTime);
+            if (nextSpeed == 0f)
+            {
+                StopMoving();
+                return;
+            }
+
+            Vector2 moveDir = forward * Mathf.Sign(nextSpeed);
+            float effectiveTurn = nextSpeed < 0f ? -turn : turn;
+            float angularVel = turn * (nextSpeed / turnRadius) * Mathf.Rad2Deg;
+            Vector2 finalVelocity = forward * nextSpeed;
+
+            ProcessWallContact(moveDir, effectiveTurn, ref angularVel, ref finalVelocity);
+            body.linearVelocity = finalVelocity;
+            body.angularVelocity = angularVel;
+        }
+
+        private float CalculateSpeed(float currentSpeed, float drive, float deltaTime)
+        {
+            if (drive == 0f)
+                return Mathf.MoveTowards(currentSpeed, 0f, coastDeceleration * deltaTime);
+
+            if (drive * currentSpeed < 0f)
+                return Mathf.MoveTowards(currentSpeed, 0f, braking * deltaTime);
+
+            float targetSpeed = drive * (drive > 0f ? speed : reverseSpeed);
+            return Mathf.MoveTowards(currentSpeed, targetSpeed, acceleration * deltaTime);
+        }
+
+        private void ProcessWallContact(Vector2 moveDir, float effectiveTurn, ref float angularVel, ref Vector2 velocity)
+        {
+            int count = body.GetContacts(contacts);
+
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 normal = contacts[i].normal;
+                float intoWallDot = Vector2.Dot(moveDir, -normal);
+                if (intoWallDot <= -0.05f)
+                    continue;
+
+                Vector2 tangent1 = new Vector2(-normal.y, normal.x);
+                Vector2 tangent2 = -tangent1;
+                Vector2 wallDir = Vector2.Dot(moveDir, tangent1) >= Vector2.Dot(moveDir, tangent2) ? tangent1 : tangent2;
+
+                float angleToWall = Vector2.Angle(moveDir, wallDir);
+                float signedToWall = Vector2.SignedAngle(moveDir, wallDir);
+
+                bool isSteering = !Mathf.Approximately(effectiveTurn, 0f);
+                bool steeringIntoWall = isSteering && Mathf.Sign(effectiveTurn) != Mathf.Sign(signedToWall);
+
+                if (angleToWall > maxSlideAngle)
+                {
+                    velocity = Vector2.zero;
+                    if (steeringIntoWall)
+                        angularVel *= turnIntoWallFactor;
+                    return;
+                }
+
+                if (!isSteering)
+                {
+                    angularVel = Mathf.Clamp(signedToWall * 8f, -wallAlignSpeed, wallAlignSpeed);
+                }
+                else if (steeringIntoWall)
+                {
+                    angularVel *= turnIntoWallFactor;
+                }
+
+                float slideSpeed = velocity.magnitude * Mathf.Cos(angleToWall * Mathf.Deg2Rad) * (1f - wallFriction * 0.5f);
+                velocity = wallDir * slideSpeed;
+                return;
+            }
+        }
+
+        private void OnDisable()
+        {
+            StopMoving();
+        }
+
+        public void StopMoving()
+        {
+            command = Vector2.zero;
+            body.linearVelocity = Vector2.zero;
+            body.angularVelocity = 0f;
+        }
+    }
+}

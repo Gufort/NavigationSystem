@@ -90,6 +90,9 @@ namespace Navigation
         {
             if (!drawing)
             {
+                if (selected == car)
+                    car.GetComponent<CarMovement>().StopMoving();
+
                 TryChange(point + offset, selected.transform.localScale, selected.transform.eulerAngles.z);
                 return;
             }
