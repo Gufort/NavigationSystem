@@ -5,9 +5,9 @@ namespace Navigation
 {
     public sealed class DistanceSensors : MonoBehaviour
     {
-        [SerializeField, Min(0.01f)] private float range = 6f;
-        [SerializeField, Min(0f)] private float nearDistance = 2.5f;
-        [SerializeField, Min(0f)] private float middleDistance = 4f;
+        [SerializeField, Min(0.01f)] private float range = 3f;
+        [SerializeField, Min(0f)] private float nearDistance = 1.25f;
+        [SerializeField, Min(0f)] private float middleDistance = 2f;
         [SerializeField] private LayerMask obstacles = Physics2D.DefaultRaycastLayers;
 
         private readonly List<RaycastHit2D> hits = new List<RaycastHit2D>(8);
@@ -34,6 +34,7 @@ namespace Navigation
         private Reading[] readings;
         public IReadOnlyList<Reading> Readings => readings;
         public float Range => range;
+        public LayerMask Obstacles => obstacles;
 
         private void OnEnable()
         {

@@ -1,54 +1,30 @@
 {
     "version": 1,
     "distance": {
-        "nearStart": 1.0,
-        "nearEnd": 3.2,
-        "farStart": 2.5,
-        "farEnd": 5.0
+        "nearStart": 0.5,
+        "nearEnd": 1.6,
+        "farStart": 1.25,
+        "farEnd": 2.5
     },
     "goal": {
         "turnFullAngle": 44.0,
         "headingSlowdownAngle": 110.0,
-        "arrivalSlowdownDistance": 1.2
+        "arrivalSlowdownDistance": 0.6
     },
     "avoidance": {
-        "entryDistance": 2.0,
-        "stagnationSeconds": 7.0,
-        "progressDistance": 0.25,
-        "initialTurnDegrees": 85.0,
-        "recoveryTurnDegrees": 60.0,
-        "loopSampleSeconds": 1.0,
-        "loopMinimumAge": 14.0,
-        "loopDistanceTolerance": 0.45,
-        "loopAngleTolerance": 12.0,
-        "loopHistoryCapacity": 180,
-        "exitProgressDistance": 0.4,
-        "exitGoalAngle": 45.0,
-        "exitFrontDistance": 2.0,
-        "maxEscapeSeconds": 120.0,
-        "probeSeconds": 1.0,
-        "maxLoopFlips": 2,
-        "wallDistance": 1.8,
-        "wallGain": 45.0,
-        "maxWallTowardTurn": 25.0,
-        "maxWallAwayTurn": 100.0,
-        "frontTurnDistance": 1.8,
-        "frontTurnRate": 110.0,
-        "initialTurnRate": 90.0,
-        "stopDistance": 1.35,
-        "wallSpeed": 1.15
+        "stopDistance": 0.9
     },
     "rules": [
         {
-            "id": "front_near",
+            "id": "front_near_speed",
             "label": "Спереди близко → низкая скорость",
             "input": "front.near",
             "output": "speed",
-            "value": 0.65,
+            "value": 0.6,
             "weight": 1.0
         },
         {
-            "id": "front_medium",
+            "id": "front_medium_speed",
             "label": "Средняя дистанция → осторожное движение",
             "input": "front.medium",
             "output": "speed",
@@ -56,31 +32,47 @@
             "weight": 1.0
         },
         {
-            "id": "front_far",
-            "label": "Спереди далеко → двигаться к цели",
+            "id": "front_far_speed",
+            "label": "Спереди далеко → полная скорость",
             "input": "front.far",
             "output": "speed",
             "value": 2.6,
             "weight": 1.0
         },
         {
-            "id": "goal_left",
+            "id": "left_near_speed",
+            "label": "Стена слева близко → снизить скорость",
+            "input": "left.near",
+            "output": "speed",
+            "value": 1.2,
+            "weight": 1.0
+        },
+        {
+            "id": "right_near_speed",
+            "label": "Стена справа близко → снизить скорость",
+            "input": "right.near",
+            "output": "speed",
+            "value": 1.2,
+            "weight": 1.0
+        },
+        {
+            "id": "goal_left_turn",
             "label": "Цель слева → поворот влево",
             "input": "goal.left",
             "output": "turn",
-            "value": 110.0,
+            "value": 90.0,
             "weight": 1.0
         },
         {
-            "id": "goal_right",
+            "id": "goal_right_turn",
             "label": "Цель справа → поворот вправо",
             "input": "goal.right",
             "output": "turn",
-            "value": -110.0,
+            "value": -90.0,
             "weight": 1.0
         },
         {
-            "id": "goal_aligned",
+            "id": "goal_aligned_turn",
             "label": "Цель прямо → сохранять курс",
             "input": "goal.aligned",
             "output": "turn",
@@ -88,11 +80,27 @@
             "weight": 1.0
         },
         {
-            "id": "escape",
-            "label": "Обход / ловушка → следовать вдоль стены",
-            "input": "escape",
-            "output": "wallFollow",
-            "value": 1.0,
+            "id": "front_near_turn",
+            "label": "Препятствие впереди → обход слева",
+            "input": "front.near",
+            "output": "turn",
+            "value": 180.0,
+            "weight": 1.0
+        },
+        {
+            "id": "left_near_turn",
+            "label": "Стена слева → отворот вправо",
+            "input": "left.near",
+            "output": "turn",
+            "value": -200.0,
+            "weight": 1.0
+        },
+        {
+            "id": "right_near_turn",
+            "label": "Стена справа → отворот влево",
+            "input": "right.near",
+            "output": "turn",
+            "value": 200.0,
             "weight": 1.0
         }
     ]

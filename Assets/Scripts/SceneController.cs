@@ -137,8 +137,10 @@ namespace Navigation
             }
 
             string mode = !autopilot.Navigating ? "ручное управление (WASD)"
-                : fuzzy.escaping ? "выход из ловушки"
-                : fuzzy.near > 0.3f ? "объезд препятствия"
+                : autopilot.Arrived ? "цель достигнута"
+                : autopilot.Recovering ? "выход из застревания"
+                : fuzzy.near > 0.3f || fuzzy.leftNear > 0.5f || fuzzy.rightNear > 0.5f
+                    ? "объезд препятствия"
                 : "движение к цели";
 
             int active = 0;
@@ -154,6 +156,8 @@ namespace Navigation
             text.Append("До цели: ").Append(autopilot.GoalDistance.ToString("0.00")).Append(" м\n");
             text.Append("Близко/средне/далеко: ").Append(fuzzy.near.ToString("0.00")).Append(" / ")
                 .Append(fuzzy.medium.ToString("0.00")).Append(" / ").Append(fuzzy.far.ToString("0.00")).Append('\n');
+            text.Append("Стены слева/справа: ").Append(fuzzy.leftNear.ToString("0.00")).Append(" / ")
+                .Append(fuzzy.rightNear.ToString("0.00")).Append('\n');
             text.Append("Цель: слева ").Append(fuzzy.goalLeft.ToString("0.00")).Append(" / прямо ")
                 .Append(fuzzy.goalAligned.ToString("0.00")).Append('\n');
             text.Append("Правил активно: ").Append(active).Append('\n');

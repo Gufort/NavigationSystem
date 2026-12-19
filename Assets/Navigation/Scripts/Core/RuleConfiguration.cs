@@ -36,31 +36,7 @@ namespace Navigation
     [Serializable]
     public sealed class AvoidanceSettings
     {
-        public float entryDistance;
-        public float stagnationSeconds;
-        public float progressDistance;
-        public float initialTurnDegrees;
-        public float recoveryTurnDegrees;
-        public float loopSampleSeconds;
-        public float loopMinimumAge;
-        public float loopDistanceTolerance;
-        public float loopAngleTolerance;
-        public int loopHistoryCapacity;
-        public float exitProgressDistance;
-        public float exitGoalAngle;
-        public float exitFrontDistance;
-        public float maxEscapeSeconds;
-        public float probeSeconds;
-        public int maxLoopFlips;
-        public float wallDistance;
-        public float wallGain;
-        public float maxWallTowardTurn;
-        public float maxWallAwayTurn;
-        public float frontTurnDistance;
-        public float frontTurnRate;
-        public float initialTurnRate;
         public float stopDistance;
-        public float wallSpeed;
     }
 
     [Serializable]
@@ -121,15 +97,11 @@ namespace Navigation
             Positive(goal.headingSlowdownAngle, "goal.headingSlowdownAngle");
             Positive(goal.arrivalSlowdownDistance, "goal.arrivalSlowdownDistance");
 
-            // Validate every numeric policy parameter, including newly added ones.
+            // Validate every numeric policy parameter.
             foreach (var field in typeof(AvoidanceSettings).GetFields())
             {
                 Positive(Convert.ToSingle(field.GetValue(avoidance)), "avoidance." + field.Name);
             }
-            Require(avoidance.loopHistoryCapacity >= 2, "Недостаточный размер памяти обхода.");
-            Require(avoidance.maxLoopFlips >= 1, "maxLoopFlips должен быть не меньше 1.");
-            Require(avoidance.stopDistance < avoidance.frontTurnDistance,
-                "stopDistance должен быть меньше frontTurnDistance.");
 
             var identifiers = new HashSet<string>();
             bool hasSpeed = false;
@@ -141,15 +113,13 @@ namespace Navigation
                     "У правил должны быть уникальные непустые id.");
                 Require(!string.IsNullOrWhiteSpace(rule.label), $"У правила '{rule.id}' нет label.");
                 Require(IsMembership(rule.input), $"Неизвестный input: '{rule.input}'.");
-                Require(rule.output == "speed" || rule.output == "turn" || rule.output == "wallFollow",
+                Require(rule.output == "speed" || rule.output == "turn",
                     $"Неизвестный output: '{rule.output}'.");
                 Require(IsFinite(rule.value), $"Некорректное value у правила '{rule.id}'.");
                 Require(IsFinite(rule.weight) && rule.weight > 0 && rule.weight <= 1,
                     $"weight у '{rule.id}' должен быть в диапазоне (0, 1].");
                 Require(rule.output != "speed" || rule.value >= 0,
                     $"Скорость у '{rule.id}' не может быть отрицательной.");
-                Require(rule.output != "wallFollow" || rule.value == 1,
-                    "Для wallFollow используется value = 1.");
                 hasSpeed |= rule.output == "speed";
                 hasTurn |= rule.output == "turn";
             }
@@ -159,8 +129,8 @@ namespace Navigation
         private static bool IsMembership(string input)
         {
             return input == "front.near" || input == "front.medium" || input == "front.far"
-                || input == "goal.left" || input == "goal.right" || input == "goal.aligned"
-                || input == "escape";
+                || input == "left.near" || input == "right.near"
+                || input == "goal.left" || input == "goal.right" || input == "goal.aligned";
         }
 
         private static bool IsFinite(float value)

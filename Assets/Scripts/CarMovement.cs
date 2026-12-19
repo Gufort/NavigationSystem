@@ -67,7 +67,6 @@ namespace Navigation
 
         public float MaxSpeed => speed;
 
-        /// <summary>Управление автопилотом: газ в долях максимальной скорости и желаемый поворот, °/с.</summary>
         public void Navigate(float drive, float turnRate)
         {
             navigationDrive = Mathf.Clamp(drive, -1f, 1f);
@@ -96,7 +95,11 @@ namespace Navigation
             Vector2 forward = transform.right;
             float currentSpeed = Vector2.Dot(body.linearVelocity, forward);
             float nextSpeed = CalculateSpeed(currentSpeed, drive, Time.fixedDeltaTime);
-            if (nextSpeed == 0f)
+
+            // Останавливаемся только если реально нет команды.
+            // При переключении вперёд/назад через ноль не сбрасываем навигацию.
+            if (nextSpeed == 0f && Mathf.Abs(drive) < 0.001f && Mathf.Abs(turn) < 0.001f
+                && Mathf.Abs(navigationTurnRate) < 0.001f)
             {
                 StopMoving();
                 return;
@@ -105,10 +108,11 @@ namespace Navigation
             Vector2 moveDir = forward * Mathf.Sign(nextSpeed);
             float effectiveTurn;
             float angularVel;
+
             if (navigating)
             {
-                // Автопилот задаёт желаемую угловую скорость, радиус поворота ограничивает её.
-                float maxTurnRate = Mathf.Abs(nextSpeed) / turnRadius * Mathf.Rad2Deg;
+                float turnSpeed = Mathf.Max(Mathf.Abs(nextSpeed), 1.5f);
+                float maxTurnRate = turnSpeed / turnRadius * Mathf.Rad2Deg;
                 angularVel = Mathf.Clamp(navigationTurnRate, -maxTurnRate, maxTurnRate);
                 effectiveTurn = Mathf.Abs(angularVel) < 0.01f ? 0f : Mathf.Sign(angularVel);
             }
@@ -117,9 +121,11 @@ namespace Navigation
                 effectiveTurn = nextSpeed < 0f ? -turn : turn;
                 angularVel = turn * (nextSpeed / turnRadius) * Mathf.Rad2Deg;
             }
+
             Vector2 finalVelocity = forward * nextSpeed;
 
             ProcessWallContact(moveDir, effectiveTurn, ref angularVel, ref finalVelocity);
+
             body.linearVelocity = finalVelocity;
             body.angularVelocity = angularVel;
         }
@@ -138,25 +144,37 @@ namespace Navigation
 
         private void ProcessWallContact(Vector2 moveDir, float effectiveTurn, ref float angularVel, ref Vector2 velocity)
         {
+            if (moveDir.sqrMagnitude < 1e-6f)
+                return;
+
             int count = body.GetContacts(contacts);
+            if (count == 0)
+                return;
 
             for (int i = 0; i < count; i++)
             {
                 Vector2 normal = contacts[i].normal;
-                float intoWallDot = Vector2.Dot(moveDir, -normal);
-                if (intoWallDot <= -0.05f)
+                Vector2 intoWall = -normal;
+                if (Vector2.Dot(moveDir, intoWall) <= -0.05f)
                     continue;
 
-                Vector2 tangent1 = new Vector2(-normal.y, normal.x);
-                Vector2 tangent2 = -tangent1;
-                Vector2 wallDir = Vector2.Dot(moveDir, tangent1) >= Vector2.Dot(moveDir, tangent2) ? tangent1 : tangent2;
+                bool isSteering = Mathf.Abs(effectiveTurn) > 0.001f;
+                float crossInto = moveDir.x * intoWall.y - moveDir.y * intoWall.x;
+                bool steeringIntoWall = isSteering && effectiveTurn * crossInto > 0.01f;
+
+                Vector2 tangentCCW = new Vector2(-normal.y, normal.x);
+                float along = Vector2.Dot(velocity, tangentCCW);
+                float speedMag = velocity.magnitude;
+
+                Vector2 wallDir;
+                if (Mathf.Abs(along) > 0.05f)
+                    wallDir = along > 0f ? tangentCCW : -tangentCCW;
+                else if (isSteering)
+                    wallDir = effectiveTurn > 0f ? -tangentCCW : tangentCCW;
+                else
+                    wallDir = tangentCCW;
 
                 float angleToWall = Vector2.Angle(moveDir, wallDir);
-                float signedToWall = Vector2.SignedAngle(moveDir, wallDir);
-
-                bool isSteering = !Mathf.Approximately(effectiveTurn, 0f);
-                bool steeringIntoWall = isSteering && Mathf.Sign(effectiveTurn) != Mathf.Sign(signedToWall);
-
                 if (angleToWall > maxSlideAngle)
                 {
                     velocity = Vector2.zero;
@@ -167,6 +185,7 @@ namespace Navigation
 
                 if (!isSteering)
                 {
+                    float signedToWall = Vector2.SignedAngle(moveDir, wallDir);
                     angularVel = Mathf.Clamp(signedToWall * 8f, -wallAlignSpeed, wallAlignSpeed);
                 }
                 else if (steeringIntoWall)
@@ -174,7 +193,10 @@ namespace Navigation
                     angularVel *= turnIntoWallFactor;
                 }
 
-                float slideSpeed = velocity.magnitude * Mathf.Cos(angleToWall * Mathf.Deg2Rad) * (1f - wallFriction * 0.5f);
+                float slideSpeed = speedMag * Mathf.Cos(angleToWall * Mathf.Deg2Rad) * (1f - wallFriction * 0.5f);
+                if (slideSpeed < 0.05f && !steeringIntoWall && isSteering)
+                    slideSpeed = 0.15f;
+
                 velocity = wallDir * slideSpeed;
                 return;
             }
@@ -191,8 +213,11 @@ namespace Navigation
             navigationRequested = false;
             navigationDrive = 0f;
             navigationTurnRate = 0f;
-            body.linearVelocity = Vector2.zero;
-            body.angularVelocity = 0f;
+            if (body != null)
+            {
+                body.linearVelocity = Vector2.zero;
+                body.angularVelocity = 0f;
+            }
         }
     }
 }

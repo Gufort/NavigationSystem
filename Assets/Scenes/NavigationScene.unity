@@ -386,8 +386,10 @@ MonoBehaviour:
   sensors: {fileID: 3000000002}
   goal: {fileID: 674840881}
   startLabel: {fileID: 3300000132}
-  reverseCrawl: 0.5
   arrivalDistance: 0.5
+  recoverySpeed: 0.7
+  recoverySeconds: 1
+  stuckSeconds: 0.6
 --- !u!50 &161915863
 Rigidbody2D:
   serializedVersion: 5
@@ -4133,9 +4135,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 89fa635d30624486b90df6194622e890, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Navigation.DistanceSensors
-  range: 6
-  nearDistance: 2.5
-  middleDistance: 4
+  range: 3
+  nearDistance: 1.25
+  middleDistance: 2
   obstacles:
     serializedVersion: 2
     m_Bits: 51
