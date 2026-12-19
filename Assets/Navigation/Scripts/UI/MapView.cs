@@ -74,7 +74,7 @@ namespace Navigation
             Box(vh, s.map.goal, Vector2.one * .7f, new Color(.13f, .77f, .37f));
             if (ui.rays)
                 foreach (var sensor in s.sensors)
-                    Line(vh, Screen(s.Position), Screen(s.Position + Simulation.Direction(s.Heading + sensor.angle) * sensor.distance), Color.Lerp(Color.red, Color.green, sensor.distance / 6), 1.5f);
+                    Line(vh, Screen(s.Position), Screen(s.Position + Simulation.Direction(s.Heading + sensor.angle) * sensor.distance), Color.Lerp(Color.red, Color.green, sensor.distance / Simulation.SensorRange), 1.5f);
             if (ui.goalDirection)
                 Line(vh, Screen(s.Position), Screen(s.map.goal), new Color(.22f, .74f, .97f, .5f), 2);
             var dir = Simulation.Direction(s.Heading);

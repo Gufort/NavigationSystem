@@ -16,6 +16,11 @@ namespace Navigation
         private float best = 9999;
         private float stagnant;
         private float escapeDistance;
+        private float escapeElapsed;
+        private float probeTimer;
+        private int loopFlips;
+        private bool sideOverride;
+        private float loopBest;
         private float initialTurn;
         private float side = 1;
         private float elapsed;
@@ -36,7 +41,11 @@ namespace Navigation
         {
             visits.Clear();
             rules.Clear();
-            elapsed = sampleTime = stagnant = escapeDistance = initialTurn = 0;
+            elapsed = sampleTime = stagnant = initialTurn = 0;
+            escapeDistance = escapeElapsed = probeTimer = 0;
+            loopFlips = 0;
+            loopBest = 9999;
+            sideOverride = false;
             near = medium = far = speed = turn = 0;
             goalLeft = goalRight = goalAligned = 0;
             best = 9999;
@@ -47,9 +56,9 @@ namespace Navigation
         public void Evaluate(IReadOnlyList<Sensor> sensors, float angle, float distance, float dt)
         {
             rules.Clear();
-            float front = 6;
-            float left = 6;
-            float right = 6;
+            float front = Simulation.SensorRange;
+            float left = Simulation.SensorRange;
+            float right = Simulation.SensorRange;
 
             foreach (var sensor in sensors)
             {
@@ -57,11 +66,11 @@ namespace Navigation
                 {
                     front = Mathf.Min(front, sensor.distance);
                 }
-                if (sensor.angle >= 60 && sensor.angle <= 100)
+                if (sensor.angle >= 30 && sensor.angle <= 100)
                 {
                     left = Mathf.Min(left, sensor.distance);
                 }
-                if (sensor.angle <= -60 && sensor.angle >= -100)
+                if (sensor.angle <= -30 && sensor.angle >= -100)
                 {
                     right = Mathf.Min(right, sensor.distance);
                 }
@@ -75,7 +84,7 @@ namespace Navigation
             goalRight = Mathf.Clamp01(-angle / configuration.goal.turnFullAngle);
             goalAligned = 1 - Mathf.Max(goalLeft, goalRight);
 
-            UpdateAvoidance(front, left, right, angle, distance, dt);
+            UpdateAvoidance(sensors, left, right, angle, distance, dt);
 
             float speedSum = 0;
             float speedWeight = 0;
@@ -147,8 +156,8 @@ namespace Navigation
             }
         }
 
-        private void UpdateAvoidance(float front, float left, float right, float angle,
-            float distance, float dt)
+        private void UpdateAvoidance(IReadOnlyList<Sensor> sensors, float left, float right,
+            float angle, float distance, float dt)
         {
             var settings = configuration.avoidance;
             if (distance < best - settings.progressDistance)
@@ -161,17 +170,48 @@ namespace Navigation
                 stagnant += dt;
             }
 
-            if (!escaping && (front < settings.entryDistance || stagnant > settings.stagnationSeconds))
+            float clearance = GoalClearance(sensors, angle);
+            bool goalBlocked = clearance < settings.entryDistance;
+            if (probeTimer > 0)
+            {
+                probeTimer -= dt;
+                escaping = false;
+            }
+
+            if (probeTimer <= 0 && !escaping && (goalBlocked || stagnant > settings.stagnationSeconds))
             {
                 escaping = true;
-                initialTurn = settings.initialTurnDegrees;
+                escapeElapsed = 0;
                 escapeDistance = distance;
-                side = left >= right ? 1 : -1;
+                loopBest = distance;
+                initialTurn = settings.initialTurnDegrees;
+                if (!sideOverride)
+                {
+                    side = ChooseSide(angle, left, right);
+                }
+                sideOverride = false;
+                loopFlips = 0;
+                sampleTime = 0;
+                stagnant = 0;
             }
 
             elapsed += dt;
+            if (!escaping)
+            {
+                return;
+            }
+
+            escapeElapsed += dt;
             sampleTime += dt;
-            if (escaping && sampleTime > settings.loopSampleSeconds)
+
+            if (distance < loopBest - settings.exitProgressDistance)
+            {
+                loopBest = distance;
+                loopFlips = 0;
+                escapeElapsed = 0;
+            }
+
+            if (sampleTime > settings.loopSampleSeconds)
             {
                 sampleTime = 0;
                 foreach (var visit in visits)
@@ -180,6 +220,12 @@ namespace Navigation
                         && Mathf.Abs(distance - visit.x) < settings.loopDistanceTolerance
                         && Mathf.Abs(Mathf.DeltaAngle(angle, visit.y)) < settings.loopAngleTolerance)
                     {
+                        if (loopFlips >= settings.maxLoopFlips)
+                        {
+                            LeaveEscape(settings, distance, true);
+                            return;
+                        }
+                        loopFlips++;
                         side = -side;
                         initialTurn = settings.recoveryTurnDegrees;
                         stagnant = 0;
@@ -194,14 +240,56 @@ namespace Navigation
                 }
             }
 
-            if (escaping && distance < escapeDistance - settings.exitProgressDistance
-                && Mathf.Abs(angle) < settings.exitGoalAngle && front > settings.exitFrontDistance)
+            bool aligned = Mathf.Abs(angle) < settings.exitGoalAngle;
+            bool clear = clearance > Mathf.Min(distance, settings.exitFrontDistance);
+            bool progressed = distance < escapeDistance - settings.exitProgressDistance;
+            bool timedOut = escapeElapsed > settings.maxEscapeSeconds;
+            if (timedOut || (aligned && clear && progressed))
             {
-                escaping = false;
-                visits.Clear();
-                stagnant = 0;
-                best = distance;
+                LeaveEscape(settings, distance, false);
             }
+        }
+
+        private void LeaveEscape(AvoidanceSettings settings, float distance, bool flipSide)
+        {
+            escaping = false;
+            visits.Clear();
+            stagnant = 0;
+            escapeElapsed = 0;
+            loopFlips = 0;
+            best = distance;
+            probeTimer = settings.probeSeconds;
+            sideOverride = true;
+            if (flipSide)
+            {
+                side = -side;
+            }
+        }
+
+        private static float ChooseSide(float angle, float left, float right)
+        {
+            if (left > right + .5f)
+            {
+                return 1;
+            }
+            if (right > left + .5f)
+            {
+                return -1;
+            }
+            return angle >= 0 ? 1 : -1;
+        }
+
+        private static float GoalClearance(IReadOnlyList<Sensor> sensors, float angle)
+        {
+            float clearance = Simulation.SensorRange;
+            foreach (var sensor in sensors)
+            {
+                if (Mathf.Abs(Mathf.DeltaAngle(sensor.angle, angle)) <= 35)
+                {
+                    clearance = Mathf.Min(clearance, sensor.distance);
+                }
+            }
+            return clearance;
         }
 
         private void FollowWall(float front, float left, float right, float dt, float strength)

@@ -49,6 +49,9 @@ namespace Navigation
         public float exitProgressDistance;
         public float exitGoalAngle;
         public float exitFrontDistance;
+        public float maxEscapeSeconds;
+        public float probeSeconds;
+        public int maxLoopFlips;
         public float wallDistance;
         public float wallGain;
         public float maxWallTowardTurn;
@@ -124,6 +127,7 @@ namespace Navigation
                 Positive(Convert.ToSingle(field.GetValue(avoidance)), "avoidance." + field.Name);
             }
             Require(avoidance.loopHistoryCapacity >= 2, "Недостаточный размер памяти обхода.");
+            Require(avoidance.maxLoopFlips >= 1, "maxLoopFlips должен быть не меньше 1.");
             Require(avoidance.stopDistance < avoidance.frontTurnDistance,
                 "stopDistance должен быть меньше frontTurnDistance.");
 

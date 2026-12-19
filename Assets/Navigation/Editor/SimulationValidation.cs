@@ -11,7 +11,7 @@ namespace Navigation.Editor
         public static void Validate()
         {
             var report = new StringBuilder();
-            for (int scenario = 0; scenario < 6; scenario++)
+            for (int scenario = 0; scenario < 7; scenario++)
             {
                 var s = new Simulation();
                 s.LoadScenario(scenario);
@@ -25,7 +25,7 @@ namespace Navigation.Editor
                 {
                     s.Step(.02f);
                     foreach (var sensor in s.sensors)
-                        if (sensor.distance < 0 || sensor.distance > 6.01f)
+                        if (sensor.distance < 0 || sensor.distance > Simulation.SensorRange + .01f)
                             throw new Exception("Invalid sensor reading");
                 }
                 if (s.state != RunState.Reached || s.collisions != 0)

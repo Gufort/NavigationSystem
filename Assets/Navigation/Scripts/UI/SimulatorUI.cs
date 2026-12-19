@@ -283,7 +283,7 @@ namespace Navigation
             Button(tools, "Загрузить", Load);
             tools.gameObject.SetActive(false);
             scenarioMenu = Panel("Scenario menu", root, panel);
-            Place(scenarioMenu, new Vector2(0, 1), new Vector2(0, 1), new Vector2(500, -380), new Vector2(890, -72));
+            Place(scenarioMenu, new Vector2(0, 1), new Vector2(0, 1), new Vector2(500, -440), new Vector2(890, -72));
             var menuLayout = scenarioMenu.gameObject.AddComponent<VerticalLayoutGroup>();
             menuLayout.spacing = 5;
             menuLayout.padding = new RectOffset(8, 8, 8, 8);
@@ -307,7 +307,7 @@ namespace Navigation
         }
         int scenario = 1, rate = 2;
         readonly float[] rates = { .25f, .5f, 1, 2, 4 };
-        readonly string[] names = { "Пустая карта", "Простые препятствия", "Узкий коридор", "Лабиринт", "Подкова", "Несколько подков" };
+        readonly string[] names = { "Пустая карта", "Простые препятствия", "Узкий коридор", "Лабиринт", "Подкова", "Несколько подков", "Цель у стены" };
         void Update()
         {
             if (sim.state == RunState.Running && !editing)
@@ -345,7 +345,7 @@ namespace Navigation
             foreach (var s in sim.sensors)
             {
                 string color = s.distance < 1.5f ? "#EF4444" : s.distance < 3 ? "#F59E0B" : "#22C55E";
-                b.Append($"{s.angle,4:0}°   <color={color}>{new string('-', Mathf.Clamp(Mathf.RoundToInt(s.distance * 2), 1, 12))}</color>  {s.distance:F2} м\n");
+                b.Append($"{s.angle,4:0}°   <color={color}>{new string('-', Mathf.Clamp(Mathf.RoundToInt(s.distance), 1, 12))}</color>  {s.distance:F2} м\n");
             }
             sensorText.text = b.ToString();
             sensorText.transform.parent.GetComponent<LayoutElement>().preferredHeight = 70 + sim.sensors.Count * 24;

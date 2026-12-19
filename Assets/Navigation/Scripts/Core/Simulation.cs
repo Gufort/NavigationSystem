@@ -5,6 +5,7 @@ namespace Navigation
 {
     public class Simulation : ITelemetry, ISimulationControl, ISensorProvider, IFuzzyProvider, IScenarioControl, IMapProvider
     {
+        public const float SensorRange = 12;
         public IReadOnlyList<Sensor> Sensors => sensors;
         public FuzzyController Fuzzy => fuzzy;
         public MapData Map => map;
@@ -85,12 +86,26 @@ namespace Navigation
         {
             foreach (var s in sensors)
             {
-                s.distance = 6;
+                s.distance = SensorRange;
                 var dir = Direction(Heading + s.angle);
-                for (float d = .05f; d <= 6; d += .05f)
+                for (float d = .05f; d <= SensorRange; d += .05f)
                 {
                     var p = Position + dir * d;
-                    if (Mathf.Abs(p.x) > 18 || Mathf.Abs(p.y) > 12 || map.obstacles.Exists(r => r.Contains(p)))
+                    if (Mathf.Abs(p.x) > 18 || Mathf.Abs(p.y) > 12)
+                    {
+                        s.distance = d;
+                        break;
+                    }
+                    bool hit = false;
+                    for (int i = 0; i < map.obstacles.Count; i++)
+                    {
+                        if (map.obstacles[i].Contains(p))
+                        {
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if (hit)
                     {
                         s.distance = d;
                         break;
@@ -157,7 +172,7 @@ namespace Navigation
                 map.start = new Vector2(-14, -8);
                 map.goal = new Vector2(15, 8);
             }
-            if (id >= 4)
+            if (id == 4 || id == 5)
             {
                 map.start = new Vector2(-5, 0);
                 U(o, -8, -4);
@@ -166,6 +181,16 @@ namespace Navigation
                     U(o, 3, 3);
                     map.goal = new Vector2(14, 7);
                 }
+            }
+            if (id == 6)
+            {
+                // Goal is under a tall block next to the wall: the car must not orbit the arena.
+                map.start = new Vector2(-8, 0);
+                map.goal = new Vector2(11, 0);
+                o.Add(new Rect(10.4f, 1, 2, 9));
+                o.Add(new Rect(-2, -4, 2, 2));
+                o.Add(new Rect(-3, 2, 2, 2));
+                o.Add(new Rect(3, -6, 2, 5));
             }
             Reset();
         }
