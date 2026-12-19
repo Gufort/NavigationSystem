@@ -30,6 +30,8 @@ namespace Navigation
         private Vector2 command;
         private readonly ContactPoint2D[] contacts = new ContactPoint2D[8];
 
+        public event System.Action PositionReset;
+
         private void Awake()
         {
             body = GetComponent<Rigidbody2D>();
@@ -52,6 +54,7 @@ namespace Navigation
             StopMoving();
             body.position = initialPosition;
             body.rotation = initialRotation;
+            PositionReset?.Invoke();
         }
 
         public void Forward() => command.x += 1f;

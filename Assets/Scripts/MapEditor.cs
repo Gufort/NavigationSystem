@@ -165,6 +165,10 @@ namespace Navigation
                 status.text = "Нет места. Проверьте границы, старт и цель.";
                 return;
             }
+
+            if (selected == car && (Vector2)oldPosition != center && car.TryGetComponent<TraceTracer>(out var trace))
+                trace.Clear();
+
             Refresh();
         }
 
