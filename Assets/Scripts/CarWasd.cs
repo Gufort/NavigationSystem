@@ -18,7 +18,7 @@ namespace Navigation
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard == null)
+            if (keyboard == null || Time.timeScale == 0f)
             {
                 held = pressed = Vector2.zero;
                 return;
