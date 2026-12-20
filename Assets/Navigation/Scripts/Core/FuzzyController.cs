@@ -33,6 +33,7 @@ namespace Navigation
         internal readonly float[] Distances = new float[12];
         internal float RearAxis => Distances[11];
         internal float LeftGap, RightGap, StationaryTime, ReverseTime, NoProgress;
+        internal float PathForward, PathLeft, PathRight;
         internal float Progress => entryDistance - Goal.Value;
         internal float Closest { get; private set; }
         private float bestDistance, entryDistance, lastAngle;
@@ -69,6 +70,7 @@ namespace Navigation
         public void Reset()
         {
             StationaryTime = ReverseTime = NoProgress = lastAngle = entryDistance = 0;
+            PathForward = PathLeft = PathRight = 0;
             Closest = bestDistance = float.PositiveInfinity;
             Result = default;
             Diagnostic = null;
@@ -80,7 +82,14 @@ namespace Navigation
         }
 
         public Control Evaluate(IReadOnlyList<Sensor> sensors, float angle, float distance, float dt, float speed)
+            => Evaluate(sensors, angle, distance, dt, speed, 0, 0, 0);
+
+        public Control Evaluate(IReadOnlyList<Sensor> sensors, float angle, float distance, float dt, float speed,
+            float pathForward, float pathLeft, float pathRight)
         {
+            PathForward = Math.Clamp(pathForward, 0, Range);
+            PathLeft = Math.Clamp(pathLeft, 0, Range);
+            PathRight = Math.Clamp(pathRight, 0, Range);
             ReadSensors(sensors);
             Goal.Fuzzify(distance);
             angle %= 360;

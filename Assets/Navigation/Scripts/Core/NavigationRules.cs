@@ -32,6 +32,11 @@ namespace Navigation
             var close = Is(car.Front, "Near");
             var ahead = Is(car.Front, "Medium");
             var clear = Is(car.Front, "Far");
+            var centerClose = Is(car.Center, "Near");
+            var pathForward = Rising("BodyPath.Forward", () => car.PathForward, .25f, .9f);
+            var pathLeft = Rising("BodyPath.Left", () => car.PathLeft, .25f, .9f);
+            var pathRight = Rising("BodyPath.Right", () => car.PathRight, .25f, .9f);
+            var noPath = !(pathForward | pathLeft | pathRight);
             var left = Is(car.Left, "Near");
             var right = Is(car.Right, "Near");
             var behind = Is(car.Rear, "Near");
@@ -42,36 +47,39 @@ namespace Navigation
             var stop = arrived | Is(car.Goal, "Arrived");
 
             var stalled = Rising("Stationary.Long", () => car.StationaryTime / car.StuckSeconds, .9f, 1);
+            var stuckWithoutPath = stalled & noPath;
             var looping = Rising("NoProgress.Long", () => car.NoProgress, 5, 6);
             var approaching = Rising("Drive.Forward", () => car.Result.Drive, 0, .1f);
             var blocked = Infer("blocked", "Мало места впереди, сзади есть запас",
-                !Rising("Front.Space", () => car.Front.Value, .93f, 1.03f) &
+                !Rising("Center.Space", () => car.Center.Value, .93f, 1.03f) &
                 Rising("Rear.Space", () => car.Rear.Value, 1.1f, 1.2f) &
-                Rising("Goal.Outside", () => car.Goal.Value, .9f, 1.1f) & approaching);
+                Rising("Goal.Outside", () => car.Goal.Value, .9f, 1.1f) & approaching & noPath);
             var rearFree = Rising("RearAxis.Free", () => car.RearAxis, .95f, 1.05f) &
                 !Rising("Rear.Blocked", behind.Evaluate, .35f, .5f);
             var wasBacking = Was(car.Reverse);
             var timeLeft = !Rising("Reverse.Expired", () => car.ReverseTime / car.ReverseSeconds, .95f, 1);
             var reverse = Infer("back-out", "Начать отход при застревании",
-                !stop & rearFree & !wasBacking & (stalled | blocked), car.Reverse);
+                !stop & rearFree & !wasBacking & (stuckWithoutPath | blocked), car.Reverse);
             Infer("keep-backing", "Продолжать отход, пока сзади свободно",
                 !stop & rearFree & wasBacking & timeLeft, car.Reverse);
 
-            var courseFree = Rising("Front.Margin", () =>
-                car.Front.Value - Math.Min(car.Goal.Value, car.Range * .7f), -.1f, .1f);
+            var courseFree = Rising("Center.Margin", () =>
+                car.Center.Value - Math.Min(car.Goal.Value, car.Range * .7f), -.1f, .1f);
             var closer = Rising("Progress.Positive", () => car.Progress, .1f, .2f);
-            var visible = Rising("Goal.Visible", () => car.Front.Value - car.Goal.Value, 0, .15f);
+            var visible = Rising("Goal.Visible", () => car.Center.Value - car.Goal.Value, 0, .15f);
             var facing = !Rising("Angle.Wide", () => Math.Abs(car.Angle.Value), 30, 40);
             var resume = Infer("resume", "Свободный курс с продвижением к цели",
                 facing & courseFree & (closer | visible));
             var wall = Infer("escape", "Перейти к обходу при потере прогресса",
-                !stop & (reverse | stalled | blocked | (looping & !resume)), car.Wall);
+                !stop & (reverse | stuckWithoutPath | blocked | (looping & !resume)), car.Wall);
             Infer("keep-wall", "Не терять стену на внешнем углу",
                 !stop & Was(car.Wall) & !resume, car.Wall);
 
             var room = Rising("Sides.Wide", () => Math.Min(car.Left.Value, car.Right.Value), 1.15f, 1.35f);
             var offAxis = Rising("Angle.Offset", () => Math.Abs(car.Angle.Value), 2, 4);
             var goalLeft = Rising("Angle.Positive", () => car.Angle.Value, -1, 0);
+            var pathTurnLeft = !pathForward & pathLeft & (goalLeft | !pathRight);
+            var pathTurnRight = !pathForward & pathRight & (!goalLeft | !pathLeft);
             var moreLeft = Rising("Left.Wider", () => car.Left.Value - car.Right.Value, -.08f, .08f);
             var bothWalls = !Rising("Corridor.BothWalls", () =>
                 Math.Max(car.Left.Value, car.Right.Value), .8f, 1.05f);
@@ -134,13 +142,15 @@ namespace Navigation
             var hard = car.Brake.Get("Brake.Hard");
 
             var forward = !reverse & !stop;
-            var cruise = forward & clear & !wall & !gap;
+            var cruise = forward & (clear | pathForward) & !wall & !gap;
             var corridor = cruise & bothWalls;
             // В коридоре не тянемся к цели сквозь боковую стену.
             // Возобновляем целевое руление, когда открылась сторона цели.
-            var seek = (cruise & bothSidesOpen) | (cruise & (exitLeft | exitRight));
+            var exitPath = (goalLeft & pathLeft) | (!goalLeft & pathRight);
+            var seek = (cruise & pathForward & bothSidesOpen) |
+                (cruise & (exitLeft | exitRight) & exitPath);
             var follow = forward & wall & !gap;
-            var avoid = forward & !wall & !gap & (ahead | close);
+            var avoid = forward & !wall & !gap & (ahead | close) & noPath;
             var bend = Is(car.Angle, "SharpLeft") | Is(car.Angle, "SharpRight");
             var gapLeft = sectors[4] | sectors[5] | sectors[6] | sectors[7];
             var gapRight = sectors[0] | sectors[1] | sectors[2] | sectors[3];
@@ -150,7 +160,7 @@ namespace Navigation
             {
                 new("stop", "Цель достигнута", stop, 1, neutral, straight, hard),
                 new("approach", "Плавный подъезд к цели", forward & near & !close, 1, slow, soft),
-                new("danger", "Препятствие вплотную", forward & close, 1, neutral, hard),
+                new("danger", "Корпус не проходит вперёд и по сторонам", forward & centerClose & noPath, 1, neutral, hard),
                 new("caution", "Замедлиться перед препятствием", forward & ahead, 1, slow, soft),
                 new("gap", "Пройти через проём к цели", forward & gap & clear & far, 1, medium, none),
                 new("open", "Свободный путь", cruise & far & !bend & !corridor, 1, fast, none),
@@ -179,6 +189,12 @@ namespace Navigation
             }
 
             Steer("goal", seek, car.Angle);
+            rules.Add(new Rule("body-path-left", "Проверенная траектория влево свободна",
+                forward & pathTurnLeft, 1, medium, turnLeft, soft));
+            rules.Add(new Rule("body-path-right", "Проверенная траектория вправо свободна",
+                forward & pathTurnRight, 1, medium, turnRight, soft));
+            rules.Add(new Rule("body-path-forward", "Кузов проходит прямо",
+                forward & pathForward & (ahead | close), 1, slow, soft));
             // Разница боковых дальностей показывает, к какой стене машина ближе.
             // Поворот включается только при заметном смещении; иначе держим прямой руль.
             var centerLeft = Rising("Corridor.CenterLeft", () => car.Left.Value - car.Right.Value, .06f, .28f);

@@ -157,7 +157,8 @@ namespace Navigation
             GoalDistance = toGoal.magnitude;
             GoalAngle = Vector2.SignedAngle(transform.right, toGoal);
             Control command = fuzzy.Evaluate(sensorsCache, GoalAngle, GoalDistance,
-                Time.fixedDeltaTime, movement.CurrentSpeed);
+                Time.fixedDeltaTime, movement.CurrentSpeed,
+                sensors.ForwardPathClearance, sensors.LeftPathClearance, sensors.RightPathClearance);
             if (fuzzy.Diagnostic != null && fuzzy.Diagnostic != lastDiagnostic)
                 Debug.LogWarning(fuzzy.Diagnostic, this);
             lastDiagnostic = fuzzy.Diagnostic;

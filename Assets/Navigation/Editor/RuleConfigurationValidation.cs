@@ -156,6 +156,20 @@ namespace Navigation.Editor
             road[2] = new Sensor(-90, 3);
             Require(Step(-60, 8).Steering < -.2f, "Turn toward the open right corridor exit");
 
+            // Диагональный луч может видеть торец туннеля, пока центральный проход свободен.
+            fuzzy.Reset();
+            for (int i = 0; i < road.Length; i++)
+                road[i] = new Sensor((i - 5) * 30, 3);
+            road[6] = new Sensor(30, .6f);
+            var tunnelEntry = Step(35, 8);
+            Require(tunnelEntry.Drive > 0 && tunnelEntry.Steering > 0 && tunnelEntry.Brake < .65f &&
+                !fuzzy.Reversing, "Continue through a clear center gap beside a diagonal obstacle");
+
+            fuzzy.Reset();
+            var checkedTunnel = fuzzy.Evaluate(road, 35, 8, .02f, 1, .1f, 1.5f, .2f);
+            Require(checkedTunnel.Drive > 0 && checkedTunnel.Steering > 0 && checkedTunnel.Brake < .65f,
+                "Choose the physically clear left path into a tunnel");
+
             foreach (float front in new[] { .2f, .6f, 1f, 1.8f, 3f })
             foreach (float side in new[] { .2f, .6f, 3f })
             foreach (float distance in new[] { .4f, .6f, 1f, 2f, 9f })
