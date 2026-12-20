@@ -41,9 +41,17 @@ namespace Navigation
             vehicle = GetComponentInParent<Rigidbody2D>();
             rays = GetComponentsInChildren<SpriteRenderer>();
             readings = new Reading[rays.Length];
+            Sample();
         }
 
+        private void FixedUpdate() => Sample();
+
         private void Update()
+        {
+            if (Time.timeScale == 0) Sample();
+        }
+
+        private void Sample()
         {
             filter.SetLayerMask(obstacles);
             filter.useTriggers = false;
@@ -68,6 +76,7 @@ namespace Navigation
                 }
 
                 float angle = Vector2.SignedAngle(transform.right, direction);
+                if (Mathf.Abs(angle) > 179.9f) angle = 180f;
                 Color color = GetColor(distance, hasHit);
                 readings[i] = new Reading(angle, distance, hasHit, color);
 

@@ -1,7 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -12,123 +9,152 @@ namespace Navigation.Editor
         [MenuItem("Navigation/Validate rules file")]
         public static void Validate()
         {
-            var original = RuleConfiguration.LoadDefault();
-            var changed = RuleConfiguration.Parse(JsonUtility.ToJson(original));
-            var farRule = changed.rules.First(rule => rule.input == "front.far" && rule.output == "speed");
-            farRule.value = .25f;
+            var config = RuleConfiguration.LoadDefault();
+            var fuzzy = new FuzzyController(config);
+            var road = new Sensor[12];
+            for (int i = 0; i < road.Length; i++)
+                road[i] = new Sensor((i - 5) * 30, 3);
 
-            string path = Path.Combine("Temp", "changed-fuzzy-rules.json");
-            File.WriteAllText(path, JsonUtility.ToJson(changed));
-            try
+            var near = new Membership(0, 0, .3f, .9f);
+            Close(near.At(0), 1);
+            Close(near.At(.6f), .5f);
+            Close(near.At(1), 0);
+            Close(new Membership(0, .4f, 1).At(.7f), .5f);
+            var a = new Condition("a", () => .8f);
+            var b = new Condition("b", () => .6f);
+            var c = new Condition("c", () => .1f);
+            var first = new Term("first", new Membership(0, .3f, .6f));
+            var second = new Term("second", new Membership(.4f, .7f, 1));
+            var output = new Variable("test", 0, 1, first, second);
+            var rule = new Rule("test", "test", a & b & !c, .5f, first, second);
+            rule.Apply();
+            Close(rule.Strength, .3f);
+            Close((a | b).Evaluate(), .8f);
+            Close(output.Defuzzify(1), .5f);
+            Close(output.Aggregate[100], .3f);
+            Close(output.Aggregate[60], .3f);
+            new Rule("lower", "test", c, 1, first).Apply();
+            Close(first.Degree, .3f);
+            Close(output.Defuzzify(1), .5f);
+            output.Clear();
+            Close(output.Defuzzify(1), 1);
+            Require(output.Empty, "Missing empty-area diagnostic");
+            new Rule("single", "test", a, 1, first).Apply();
+            Close(output.Defuzzify(0), .3f);
+
+            Control Step(float angle = 0, float distance = 10, float speed = 1) =>
+                fuzzy.Evaluate(road, angle, distance, .02f, speed);
+            var open = Step();
+            Require(open.Drive > .8f && open.Brake == 0, "Open road");
+            Close(open.Steering, 0);
+            Require(Step(45).Steering > 0 && Step(-45).Steering < 0, "Steering sign");
+            Require(Step(179).Steering * Step(-179).Steering > 0, "Rear angle jitter");
+            Require(Step(0, 1).Drive < open.Drive, "Approach");
+            var approach = Step(0, .51f);
+            Require(approach.Drive > 0 && approach.Brake < .65f, "Premature braking");
+            var stop = Step(0, .5f);
+            Close(stop.Drive, 0);
+            Require(stop.Brake > .65f, "Arrival");
+            for (int i = 0; i < 80; i++) Step(0, .51f, 0);
+            Require(fuzzy.Arrived && !fuzzy.Reversing && fuzzy.Result.Drive == 0, "Stay parked");
+            fuzzy.Reset();
+            road[5] = new Sensor(0, .6f);
+            Step();
+            Close(fuzzy.Front.Get("Near").Degree, .5f);
+            Close(fuzzy.Rays[5].Get("Medium").Degree, .5f);
+            var extended = new FuzzyController(config, 6);
+            extended.Evaluate(new[] { new Sensor(0, 1.2f) }, 0, 5, .02f, 1);
+            Close(extended.Front.Get("Near").Degree, .5f);
+            Close(extended.Front.Get("Medium").Degree, .5f);
+            road[5] = new Sensor(0, .2f);
+            road[8] = new Sensor(90, .2f);
+            fuzzy.Reset();
+            Require(Step().Brake > .65f, "Front obstacle");
+            for (int i = 0; i < 32; i++) Step(speed: 0);
+            Require(fuzzy.Reversing && fuzzy.Result.Drive < 0 && fuzzy.Result.Steering > 0, "Reverse turn");
+            road[1] = new Sensor(-120, .8f);
+            Require(Step().Brake < .65f, "Side ray must not lock reverse");
+            road[1] = new Sensor(-120, 3);
+            road[11] = new Sensor(180, .92f);
+            Step();
+            Close(fuzzy.Rear.Value, .92f);
+            Require(!fuzzy.Reversing && fuzzy.Result.Drive >= 0, "Rear bumper clearance");
+            for (int i = 0; i < 40; i++) Step(speed: 0);
+            Require(!fuzzy.Reversing, "Do not back into a wall");
+            road[11] = new Sensor(180, 3);
+            Step(speed: 0);
+            Require(fuzzy.Reversing, "Resume when rear clears");
+            road[11] = new Sensor(180, 1);
+            Step();
+            Close(fuzzy.Reverse.Degree, .5f);
+            road[11] = new Sensor(180, 3);
+            road[0] = new Sensor(-150, .1f);
+            Step();
+            Require(!fuzzy.Reversing && fuzzy.FollowingWall && !fuzzy.PassLeft, "Rear guard / wall side");
+            road[0] = new Sensor(-150, 3);
+            road[5] = new Sensor(0, 3);
+            road[8] = new Sensor(90, 3);
+            for (int i = 0; i < 550; i++) Step(170, 12);
+            Require(fuzzy.FollowingWall && !fuzzy.PassLeft && fuzzy.Result.Steering > 0,
+                "Keep rounding the wall when the side rays lose contact");
+            Step(15, 9);
+            Require(!fuzzy.FollowingWall, "Return to goal when closer and facing a clear path");
+
+            // Упёрлись в верхнюю стену. Справа открывается проход в сторону цели.
+            fuzzy.Reset();
+            road[5] = new Sensor(0, 1.35f);
+            road[4] = new Sensor(-30, 1.55f);
+            road[6] = new Sensor(30, 1.55f);
+            road[2] = new Sensor(-90, 1.2f);
+            for (int i = 0; i < 310; i++) Step(-90, 3.7f);
+            Require(fuzzy.FollowingWall && !fuzzy.ThroughGap && fuzzy.PassLeft, "Single free ray");
+            road[2] = new Sensor(-90, 2.94f);
+            Step(-90, 3.7f);
+            Close(fuzzy.Gap.Degree, .5f);
+            road[2] = new Sensor(-90, 3);
+            road[1] = new Sensor(-120, 1.1f);
+            Require(Step(-90, 3.7f).Steering < 0 && fuzzy.ThroughGap, "Take the right opening");
+            Close(fuzzy.Gap.Degree, 1);
+            for (int i = 0; i < 32; i++) Step(-90, 3.7f, 0);
+            Require(fuzzy.Reversing && fuzzy.Result.Steering > 0, "Reverse toward the opening");
+
+            fuzzy.Reset();
+            for (int i = 0; i < road.Length; i++)
+                road[i] = new Sensor((i - 5) * 30, 3);
+            road[4] = new Sensor(-30, 1.4f);
+            Require(Step(0, 4).Steering > 0, "Keep the right bumper clear of the doorway");
+            Close(fuzzy.Gap.Degree, 1);
+            road[4] = new Sensor(-30, 3);
+
+            fuzzy.Reset();
+            road[5] = new Sensor(0, 1.3f);
+            Require(Step().Steering > .5f, "Symmetric wall must not cancel steering");
+            Require(fuzzy.BypassLeft.Degree > fuzzy.BypassRight.Degree, "Stable tie break");
+            fuzzy.Reset();
+            Require(Step(-2).Steering < -.5f, "Equal clearance should favor the goal side");
+
+            foreach (float front in new[] { .2f, .6f, 1f, 1.8f, 3f })
+            foreach (float side in new[] { .2f, .6f, 3f })
+            foreach (float distance in new[] { .4f, .6f, 1f, 2f, 9f })
+            for (int angle = -180; angle <= 180; angle += 5)
             {
-                var baseline = new FuzzyController(original, 12f);
-                var modified = new FuzzyController(RuleConfiguration.Load(path), 12f);
-                baseline.Evaluate(CreateSensors(12f), 0f, 12f, .02f);
-                modified.Evaluate(CreateSensors(12f), 0f, 12f, .02f);
-                Require(Mathf.Abs(baseline.speed - 2.6f) < .001f, "Unexpected default speed");
-                Require(Mathf.Abs(modified.speed - .25f) < .001f, "Rule value from file does not affect inference");
-                Require(baseline.rules.Count == original.rules.Length, "UI explanations differ from inference rules");
-
-                var behind = new FuzzyController(original, 12f);
-                behind.Evaluate(CreateSensors(12f, 12f), 180f, 10f, .02f);
-                Require(behind.speed > .3f, "Goal behind must not stop the car");
-
-                var obstacle = new FuzzyController(original, 12f);
-                obstacle.Evaluate(CreateSensors(.8f, 12f), 0f, 10f, .02f);
-                Require(obstacle.near > .5f, "Front obstacle must activate front.near");
-                Require(obstacle.turn > 0f, "Front obstacle must steer to a clear side");
-                Require(obstacle.speed < 1.2f, "Front obstacle must reduce speed");
-
-                var leftWall = new FuzzyController(original, 12f);
-                leftWall.Evaluate(CreateSensors(12f, .8f, 12f), 0f, 10f, .02f);
-                Require(leftWall.leftNear > .5f, "Left wall must activate left.near");
-                Require(leftWall.turn < 0f, "Wall on the left must steer right");
-
-                var rightWall = new FuzzyController(original, 12f);
-                rightWall.Evaluate(CreateSensors(12f, 12f, .8f), 0f, 10f, .02f);
-                Require(rightWall.rightNear > .5f, "Right wall must activate right.near");
-                Require(rightWall.turn > 0f, "Wall on the right must steer left");
-
-                changed.rules[1].id = changed.rules[0].id;
-                Reject(() => RuleConfiguration.Parse(JsonUtility.ToJson(changed)), "Duplicate ids accepted");
-                Reject(() => RuleConfiguration.Parse("{}"), "Empty configuration accepted");
-                Reject(() => RuleConfiguration.Parse("{"), "Malformed JSON accepted");
-                Reject(() => RuleConfiguration.Load(path + ".missing"), "Missing file accepted");
-
-                var badInput = RuleConfiguration.Parse(JsonUtility.ToJson(original));
-                badInput.rules[0].input = "front.typo";
-                Reject(() => RuleConfiguration.Parse(JsonUtility.ToJson(badInput)), "Unknown membership accepted");
+                fuzzy.Reset();
+                road[5] = new Sensor(0, front);
+                road[8] = new Sensor(90, side);
+                var result = Step(angle, distance);
+                Require(fuzzy.Diagnostic == null && Math.Abs(result.Drive) <= 1 &&
+                    Math.Abs(result.Steering) <= 1 && result.Brake >= 0 && result.Brake <= 1,
+                    $"Coverage: {front}, {side}, {distance}, {angle}");
             }
-            finally
-            {
-                File.Delete(path);
-            }
-
-            Debug.Log("PASS: fuzzy rules drive speed; goal behind keeps moving; obstacles and side walls steer the car; invalid configs rejected.");
+            Debug.Log("PASS: membership, inference, centroid, coverage, navigation and recovery");
         }
 
-        private static List<Sensor> CreateSensors(float distance)
-        {
-            var sensors = new List<Sensor>();
-            for (int angle = -150; angle <= 150; angle += 30)
-            {
-                sensors.Add(new Sensor(angle) { distance = distance });
-            }
-            return sensors;
-        }
-
-        private static List<Sensor> CreateSensors(float frontDistance, float sideDistance)
-        {
-            var sensors = new List<Sensor>();
-            for (int angle = -150; angle <= 150; angle += 30)
-            {
-                sensors.Add(new Sensor(angle)
-                {
-                    distance = Mathf.Abs(angle) <= 30 ? frontDistance : sideDistance
-                });
-            }
-            return sensors;
-        }
-
-        private static List<Sensor> CreateSensors(float frontDistance, float leftDistance, float rightDistance)
-        {
-            var sensors = new List<Sensor>();
-            for (int angle = -150; angle <= 150; angle += 30)
-            {
-                float distance;
-                if (Mathf.Abs(angle) <= 30)
-                    distance = frontDistance;
-                else if (angle > 30 && angle <= 100)
-                    distance = leftDistance;
-                else if (angle < -30 && angle >= -100)
-                    distance = rightDistance;
-                else
-                    distance = Mathf.Max(frontDistance, Mathf.Max(leftDistance, rightDistance));
-
-                sensors.Add(new Sensor(angle) { distance = distance });
-            }
-            return sensors;
-        }
-
-        private static void Reject(Action action, string message)
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception exception) when (exception is InvalidDataException || exception is ArgumentException)
-            {
-                return;
-            }
-            throw new Exception(message);
-        }
+        private static void Close(float value, float expected) =>
+            Require(Math.Abs(value - expected) < .0001f, $"Expected {expected}, got {value}");
 
         private static void Require(bool condition, string message)
         {
-            if (!condition)
-            {
-                throw new Exception(message);
-            }
+            if (!condition) throw new Exception(message);
         }
     }
 }

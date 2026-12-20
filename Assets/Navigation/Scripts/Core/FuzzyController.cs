@@ -1,143 +1,156 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 
 namespace Navigation
 {
-    /// <summary>
-    /// Нечёткий вывод по показаниям дальномеров и направлению на цель.
-    /// Без режимов-ловушек: цель и объезд препятствий — это правила одного
-    /// взвешенного вывода.
-    /// </summary>
     public sealed class FuzzyController
     {
-        public readonly List<Rule> rules = new List<Rule>();
-        public float near, medium, far, speed, turn;
-        public float leftNear, rightNear;
-        public float goalLeft, goalRight, goalAligned;
+        public readonly Variable Front, Left, Right, Rear, Angle, Goal, Drive, Steering, Brake;
+        public readonly Variable Center, ApproachAngle;
+        public readonly Variable[] Inputs, Outputs;
+        public readonly Rule[] Rules;
+        public readonly List<Variable> Rays = new();
 
-        private readonly RuleConfiguration configuration;
-        private readonly float sensorRange;
+        public readonly Fact Parked = new("Parked");
+        public readonly Fact Reverse = new("Reverse");
+        public readonly Fact Wall = new("Wall");
+        public readonly Fact Gap = new("Gap");
+        public readonly Fact BypassLeft = new("BypassLeft");
+        public readonly Fact BypassRight = new("BypassRight");
+        private readonly HashSet<Fact> facts = new();
 
-        public FuzzyController(RuleConfiguration configuration, float sensorRange = 12f)
+        // Эти свойства нужны только для отображения и тестов. Правила читают степени.
+        public bool Reversing => Reverse.Degree >= .5f;
+        public bool FollowingWall => Wall.Degree >= .5f;
+        public bool ThroughGap => Gap.Degree >= .5f;
+        public bool PassLeft => BypassLeft.Degree >= BypassRight.Degree;
+        public bool Arrived => Parked.Degree >= .5f;
+        public string Diagnostic { get; private set; }
+        public Control Result { get; private set; }
+
+        private readonly RuleConfiguration config;
+        internal readonly float Range, StuckSeconds, ReverseSeconds, ArrivalDistance;
+        internal readonly float[] Distances = new float[12];
+        internal float RearAxis => Distances[11];
+        internal float LeftGap, RightGap, StationaryTime, ReverseTime, NoProgress;
+        internal float Progress => entryDistance - Goal.Value;
+        internal float Closest { get; private set; }
+        private float bestDistance, entryDistance, lastAngle;
+
+        public FuzzyController(RuleConfiguration config, float range = 3, float stuckSeconds = .6f,
+            float reverseSeconds = 1, float arrivalDistance = .5f)
         {
-            if (configuration == null)
-                throw new ArgumentNullException(nameof(configuration));
-
-            configuration.Validate();
-            this.configuration = configuration;
-            this.sensorRange = sensorRange > 0f && !float.IsNaN(sensorRange) && !float.IsInfinity(sensorRange)
-                ? sensorRange
-                : 12f;
+            this.config = config;
+            Range = range;
+            StuckSeconds = stuckSeconds;
+            ReverseSeconds = reverseSeconds;
+            ArrivalDistance = arrivalDistance;
+            Front = config.Obstacle("Front", range);
+            Left = config.Obstacle("Left", range);
+            Right = config.Obstacle("Right", range);
+            Rear = config.Obstacle("Rear", range);
+            Center = config.Obstacle("Center", range);
+            Angle = config.Angle();
+            ApproachAngle = config.Angle("ApproachAngle");
+            Goal = config.Goal(arrivalDistance);
+            Drive = config.Drive();
+            Steering = config.Steering();
+            Brake = config.Brake();
+            Inputs = new[] { Front, Left, Right, Rear, Center, Angle, Goal, ApproachAngle };
+            Outputs = new[] { Drive, Steering, Brake };
+            Rules = NavigationRules.Create(this);
+            RuleConfiguration.Validate(Rules);
+            foreach (var rule in Rules)
+                foreach (var conclusion in rule.Conclusions)
+                    if (!(conclusion is Term)) facts.Add(conclusion);
+            Reset();
         }
 
         public void Reset()
         {
-            rules.Clear();
-            near = medium = far = speed = turn = 0f;
-            leftNear = rightNear = 0f;
-            goalLeft = goalRight = goalAligned = 0f;
+            StationaryTime = ReverseTime = NoProgress = lastAngle = entryDistance = 0;
+            Closest = bestDistance = float.PositiveInfinity;
+            Result = default;
+            Diagnostic = null;
+            foreach (var fact in facts) fact.Reset();
+            foreach (var variable in Inputs) variable.Clear();
+            foreach (var ray in Rays) ray.Clear();
+            foreach (var output in Outputs) output.Clear();
+            foreach (var rule in Rules) rule.Strength = 0;
         }
 
-        public void Evaluate(IReadOnlyList<Sensor> sensors, float angle, float distance, float dt)
+        public Control Evaluate(IReadOnlyList<Sensor> sensors, float angle, float distance, float dt, float speed)
         {
-            rules.Clear();
+            ReadSensors(sensors);
+            Goal.Fuzzify(distance);
+            angle %= 360;
+            if (angle > 180) angle -= 360;
+            if (angle < -180) angle += 360;
+            // Устойчивый знак на шве углов при дрожании измерения.
+            if (Math.Abs(angle) >= 175 && Math.Abs(lastAngle) >= 175)
+                angle = Math.Sign(lastAngle) * Math.Abs(angle);
+            lastAngle = angle;
+            Angle.Fuzzify(angle);
+            ApproachAngle.Fuzzify(Math.Clamp(angle * Range / Math.Max(distance, ArrivalDistance), -180, 180));
+            UpdateHistory(dt, speed);
 
-            float front = sensorRange;
-            float left = sensorRange;
-            float right = sensorRange;
+            foreach (var fact in facts) fact.Advance();
+            foreach (var output in Outputs) output.Clear();
+            foreach (var rule in Rules) rule.Apply();
+            Result = new Control(Drive.Defuzzify(0), Steering.Defuzzify(0), Brake.Defuzzify(1));
+            Diagnostic = null;
+            foreach (var output in Outputs)
+                if (output.Empty) Diagnostic += $"Нет активных правил для {output.Name}. ";
+            return Result;
+        }
 
+        private void ReadSensors(IReadOnlyList<Sensor> sensors)
+        {
+            if (Rays.Count != sensors.Count)
+            {
+                Rays.Clear();
+                foreach (var sensor in sensors)
+                    Rays.Add(config.Obstacle($"Луч {sensor.Angle:0}°", Range));
+            }
+
+            // Порядок объектов в сцене не важен. Ячейки идут от -150° до 180°.
+            Array.Fill(Distances, Range);
+            LeftGap = RightGap = Range;
             for (int i = 0; i < sensors.Count; i++)
             {
-                Sensor sensor = sensors[i];
-                float a = sensor.angle;
-
-                if (Mathf.Abs(a) <= 30f)
-                    front = Mathf.Min(front, sensor.distance);
-                else if (a > 30f && a <= 100f)
-                    left = Mathf.Min(left, sensor.distance);
-                else if (a < -30f && a >= -100f)
-                    right = Mathf.Min(right, sensor.distance);
-            }
-
-            var membership = configuration.distance;
-            near = 1f - Mathf.InverseLerp(membership.nearStart, membership.nearEnd, front);
-            far = Mathf.InverseLerp(membership.farStart, membership.farEnd, front);
-            medium = Mathf.Max(0f, 1f - near - far);
-
-            leftNear = 1f - Mathf.InverseLerp(membership.nearStart, membership.nearEnd, left);
-            rightNear = 1f - Mathf.InverseLerp(membership.nearStart, membership.nearEnd, right);
-
-            goalLeft = Mathf.Clamp01(angle / configuration.goal.turnFullAngle);
-            goalRight = Mathf.Clamp01(-angle / configuration.goal.turnFullAngle);
-            goalAligned = 1f - Mathf.Max(goalLeft, goalRight);
-
-            float speedSum = 0f;
-            float speedWeight = 0f;
-            float turnSum = 0f;
-            float turnWeight = 0f;
-
-            foreach (var definition in configuration.rules)
-            {
-                float activation = Membership(definition.input) * definition.weight;
-                rules.Add(new Rule(definition.label, activation));
-
-                switch (definition.output)
+                var sensor = sensors[i];
+                float d = Math.Clamp(sensor.Distance, 0, Range);
+                Rays[i].Fuzzify(d);
+                int index = ((int)Math.Round(sensor.Angle / 30) + 5 + Distances.Length) % Distances.Length;
+                Distances[index] = Math.Min(Distances[index], d);
+                float abs = Math.Abs(sensor.Angle);
+                if (abs > 15 && abs < 75 && d < Range)
                 {
-                    case "speed":
-                        speedSum += definition.value * activation;
-                        speedWeight += activation;
-                        break;
-                    case "turn":
-                        turnSum += definition.value * activation;
-                        turnWeight += activation;
-                        break;
+                    float gap = d * (float)Math.Sin(abs * Math.PI / 180);
+                    if (sensor.Angle > 0) LeftGap = Math.Min(LeftGap, gap);
+                    else RightGap = Math.Min(RightGap, gap);
                 }
             }
-
-            speed = speedSum / Mathf.Max(.001f, speedWeight);
-            turn = turnSum / Mathf.Max(.001f, turnWeight);
-
-            // Скорость снижается при большом угле на цель, но не до нуля:
-            // иначе машина не сможет развернуться.
-            float heading = Mathf.Clamp01(1f - Mathf.Abs(angle) /
-                Mathf.Max(1f, configuration.goal.headingSlowdownAngle));
-            speed *= Mathf.Lerp(.35f, 1f, heading);
-
-            UpdateCollision(front, left, right);
-
-            speed *= Mathf.Clamp01(distance /
-                Mathf.Max(.2f, configuration.goal.arrivalSlowdownDistance));
+            Center.Fuzzify(Distances[5]);
+            Front.Fuzzify(Math.Min(Distances[5], Math.Min(Distances[4], Distances[6])));
+            Left.Fuzzify(Math.Min(Distances[7], Distances[8]));
+            Right.Fuzzify(Math.Min(Distances[2], Distances[3]));
+            Rear.Fuzzify(Math.Min(RearAxis, Math.Min(Math.Min(Distances[0], Distances[1]),
+                Math.Min(Distances[9], Distances[10]))));
         }
 
-        private float Membership(string input)
+        private void UpdateHistory(float dt, float speed)
         {
-            switch (input)
+            Closest = Math.Min(Closest, Goal.Value);
+            StationaryTime = speed < .08f && Reverse.Degree < .5f ? StationaryTime + dt : 0;
+            ReverseTime = Reverse.Degree >= .5f ? ReverseTime + dt : 0;
+            if (Wall.Degree < .5f) entryDistance = Goal.Value;
+            if (Goal.Value < bestDistance - .1f || (Wall.Previous >= .5f && Wall.Degree < .5f))
             {
-                case "front.near": return near;
-                case "front.medium": return medium;
-                case "front.far": return far;
-                case "left.near": return leftNear;
-                case "right.near": return rightNear;
-                case "goal.left": return goalLeft;
-                case "goal.right": return goalRight;
-                case "goal.aligned": return goalAligned;
-                default:
-                    throw new InvalidOperationException("Unknown membership: " + input);
+                bestDistance = Goal.Value;
+                NoProgress = 0;
             }
-        }
-
-        private void UpdateCollision(float front, float left, float right)
-        {
-            float stop = configuration.avoidance.stopDistance;
-
-            if (front >= stop)
-                return;
-
-            // Последний рубеж: не останавливаемся, а медленно доворачиваем
-            // в сторону более свободного борта.
-            speed = Mathf.Min(speed, .25f);
-            turn = (left >= right ? 1f : -1f) * 100f;
+            else NoProgress += dt;
         }
     }
 }

@@ -14,42 +14,29 @@ namespace Navigation
         [SerializeField] private Transform goal;
         [SerializeField] private TMP_Text startLabel;
         [SerializeField, Min(0.05f)] private float arrivalDistance = 0.5f;
-        [SerializeField, Min(0.1f)] private float recoverySpeed = 0.7f;
         [SerializeField, Min(0.1f)] private float recoverySeconds = 1f;
         [SerializeField, Min(0.1f)] private float stuckSeconds = 0.6f;
 
         private readonly List<Sensor> sensorsCache = new List<Sensor>();
         private CarMovement movement;
         private CarWasd manual;
-        private Rigidbody2D body;
         private FuzzyController fuzzy;
-        private RuleConfiguration configuration;
         private bool navigating;
-        private bool arrived;
-        private bool recovering;
-        private int recoveryAttempts;
-        private float stuckTimer;
-        private float recoveringTimer;
-        private float recoveryTurn;
-        private float driveCommand;
-        private float turnCommand;
         private Vector2 lastGoalPosition;
+        private string lastDiagnostic;
 
         public bool Navigating => navigating;
         public FuzzyController Fuzzy => fuzzy;
         public string ConfigurationError { get; private set; }
         public float GoalAngle { get; private set; }
         public float GoalDistance { get; private set; }
-        public float Speed => driveCommand * (movement != null ? movement.MaxSpeed : 0f);
-        public float Turn => turnCommand;
-        public bool Arrived => arrived;
-        public bool Recovering => recovering;
+        public bool Arrived => fuzzy != null && fuzzy.Arrived;
+        public bool Recovering => fuzzy != null && fuzzy.FollowingWall;
 
         private void Awake()
         {
             movement = GetComponent<CarMovement>();
             manual = GetComponent<CarWasd>();
-            body = GetComponent<Rigidbody2D>();
 
             if (sensors == null)
                 sensors = GetComponentInChildren<DistanceSensors>();
@@ -77,18 +64,15 @@ namespace Navigation
         {
             if (movement != null)
                 movement.PositionReset -= ResetController;
-            navigating = false;
-            if (movement != null)
-                movement.StopNavigating();
+            if (navigating) StopNavigation();
         }
 
         public bool LoadRules()
         {
             try
             {
-                float range = sensors != null ? sensors.Range : 12f;
-                configuration = RuleConfiguration.LoadDefault();
-                fuzzy = new FuzzyController(configuration, range);
+                fuzzy = new FuzzyController(RuleConfiguration.LoadDefault(),
+                    sensors != null ? sensors.Range : 3f, stuckSeconds, recoverySeconds, arrivalDistance);
                 ConfigurationError = null;
                 return true;
             }
@@ -121,12 +105,6 @@ namespace Navigation
             }
 
             navigating = true;
-            arrived = false;
-            recovering = false;
-            recoveryAttempts = 0;
-            stuckTimer = 0f;
-            recoveringTimer = 0f;
-            driveCommand = turnCommand = 0f;
             lastGoalPosition = (Vector2)goal.position;
 
             if (manual != null)
@@ -139,170 +117,56 @@ namespace Navigation
         public void StopNavigation()
         {
             navigating = false;
-            arrived = false;
-            recovering = false;
-            stuckTimer = 0f;
-            recoveringTimer = 0f;
-            recoveryAttempts = 0;
-
-            if (movement != null)
-            {
-                movement.StopNavigating();
-                movement.StopMoving();
-            }
-
-            if (manual != null)
-                manual.enabled = true;
-            if (fuzzy != null)
-                fuzzy.Reset();
-
-            driveCommand = turnCommand = 0f;
+            if (movement != null) movement.StopMoving();
+            if (manual != null) manual.enabled = true;
+            ResetController();
             UpdateStartLabel();
         }
 
         private void ResetController()
         {
-            if (fuzzy != null)
-                fuzzy.Reset();
-            arrived = false;
-            recovering = false;
-            stuckTimer = 0f;
-            recoveryAttempts = 0;
+            fuzzy?.Reset();
+            lastDiagnostic = null;
         }
 
         private void FixedUpdate()
         {
-            if (!navigating || fuzzy == null || sensors == null || goal == null || body == null)
-                return;
-
-            IReadOnlyList<DistanceSensors.Reading> readings = sensors.Readings;
-            if (readings == null || readings.Count == 0)
-                return;
-
-            float range = sensors.Range;
-            if (sensorsCache.Count != readings.Count)
+            if (!navigating) return;
+            if (fuzzy == null || sensors == null || !sensors.isActiveAndEnabled ||
+                goal == null || sensors.Readings.Count == 0)
             {
-                sensorsCache.Clear();
-                for (int i = 0; i < readings.Count; i++)
-                    sensorsCache.Add(new Sensor(readings[i].Angle));
+                movement.Brake(1);
+                return;
             }
 
-            for (int i = 0; i < readings.Count; i++)
+            sensorsCache.Clear();
+            for (int i = 0; i < sensors.Readings.Count; i++)
             {
-                DistanceSensors.Reading reading = readings[i];
-                sensorsCache[i].distance = reading.HasHit ? reading.Distance : range;
+                var reading = sensors.Readings[i];
+                sensorsCache.Add(new Sensor(reading.Angle, reading.HasHit ? reading.Distance : sensors.Range));
             }
 
-            Vector2 position = body.position;
-            Vector2 toGoal = (Vector2)goal.position - position;
+            Vector2 target = goal.position;
+            if ((target - lastGoalPosition).sqrMagnitude > .0004f)
+            {
+                ResetController();
+                lastGoalPosition = target;
+            }
+
+            Vector2 toGoal = target - (Vector2)transform.position;
             GoalDistance = toGoal.magnitude;
-            GoalAngle = Mathf.DeltaAngle(
-                transform.eulerAngles.z,
-                Mathf.Atan2(toGoal.y, toGoal.x) * Mathf.Rad2Deg);
+            GoalAngle = Vector2.SignedAngle(transform.right, toGoal);
+            Control command = fuzzy.Evaluate(sensorsCache, GoalAngle, GoalDistance,
+                Time.fixedDeltaTime, movement.CurrentSpeed);
+            if (fuzzy.Diagnostic != null && fuzzy.Diagnostic != lastDiagnostic)
+                Debug.LogWarning(fuzzy.Diagnostic, this);
+            lastDiagnostic = fuzzy.Diagnostic;
 
-            Vector2 goalPosition = (Vector2)goal.position;
-            if ((goalPosition - lastGoalPosition).sqrMagnitude > .0004f)
-            {
-                lastGoalPosition = goalPosition;
-                arrived = false;
-            }
-
-            if (arrived)
-            {
-                driveCommand = turnCommand = 0f;
-                movement.StopMoving();
-                return;
-            }
-
-            if (GoalDistance <= arrivalDistance)
-            {
-                arrived = true;
-                recovering = false;
-                stuckTimer = 0f;
-                driveCommand = turnCommand = 0f;
-                movement.StopMoving();
-                return;
-            }
-
-            fuzzy.Evaluate(sensorsCache, GoalAngle, GoalDistance, Time.fixedDeltaTime);
-
-            float actualSpeed = body.linearVelocity.magnitude;
-            if (!recovering && fuzzy.speed > .2f && actualSpeed < .15f)
-                stuckTimer += Time.fixedDeltaTime;
-            else
-                stuckTimer = 0f;
-
-            if (!recovering && stuckTimer > stuckSeconds)
-            {
-                recovering = true;
-                recoveringTimer = 0f;
-                stuckTimer = 0f;
-                recoveryTurn = RecoveryTurn(readings);
-                if ((recoveryAttempts++ & 1) == 1)
-                    recoveryTurn = -recoveryTurn;
-            }
-
-            if (recovering)
-            {
-                recoveringTimer += Time.fixedDeltaTime;
-
-                float rear = ClearanceBehind(readings);
-                float stop = configuration != null ? configuration.avoidance.stopDistance : .9f;
-                if (recoveringTimer >= recoverySeconds || rear < stop)
-                {
-                    recovering = false;
-                    recoveringTimer = 0f;
-                    driveCommand = turnCommand = 0f;
-                    movement.StopMoving();
-                    return;
-                }
-
-                driveCommand = -Mathf.Clamp01(recoverySpeed / Mathf.Max(.001f, movement.MaxSpeed));
-                turnCommand = recoveryTurn;
-                movement.Navigate(driveCommand, turnCommand);
-                return;
-            }
-
-            driveCommand = Mathf.Clamp(fuzzy.speed / movement.MaxSpeed, 0f, 1f);
-            turnCommand = fuzzy.turn;
-            movement.Navigate(driveCommand, turnCommand);
-        }
-
-        private static float RecoveryTurn(IReadOnlyList<DistanceSensors.Reading> readings)
-        {
-            float left = float.MaxValue;
-            float right = float.MaxValue;
-
-            for (int i = 0; i < readings.Count; i++)
-            {
-                DistanceSensors.Reading reading = readings[i];
-                if (!reading.HasHit)
-                    continue;
-
-                if (reading.Angle >= 30f && reading.Angle <= 100f)
-                    left = Mathf.Min(left, reading.Distance);
-                if (reading.Angle <= -30f && reading.Angle >= -100f)
-                    right = Mathf.Min(right, reading.Distance);
-            }
-
-            if (left == float.MaxValue && right == float.MaxValue)
-                return 90f;
-
-            return left >= right ? 90f : -90f;
-        }
-
-        private static float ClearanceBehind(IReadOnlyList<DistanceSensors.Reading> readings)
-        {
-            float rear = float.MaxValue;
-
-            for (int i = 0; i < readings.Count; i++)
-            {
-                DistanceSensors.Reading reading = readings[i];
-                if (reading.HasHit && Mathf.Abs(reading.Angle) >= 120f)
-                    rear = Mathf.Min(rear, reading.Distance);
-            }
-
-            return rear == float.MaxValue ? 100f : rear;
+            if (command.Drive > 0) movement.Forward(command.Drive);
+            if (command.Drive < 0) movement.Back(-command.Drive);
+            if (command.Steering > 0) movement.Left(command.Steering);
+            if (command.Steering < 0) movement.Right(-command.Steering);
+            movement.Brake(command.Brake);
         }
 
         private void UpdateStartLabel()

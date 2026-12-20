@@ -28,9 +28,7 @@ namespace Navigation
         private Vector2 initialPosition;
         private float initialRotation;
         private Vector2 command;
-        private float navigationDrive;
-        private float navigationTurnRate;
-        private bool navigationRequested;
+        private float brakeCommand;
         private readonly ContactPoint2D[] contacts = new ContactPoint2D[8];
 
         public event System.Action PositionReset;
@@ -60,68 +58,40 @@ namespace Navigation
             PositionReset?.Invoke();
         }
 
-        public void Forward() => command.x += 1f;
-        public void Back() => command.x -= 1f;
-        public void Left() => command.y += 1f;
-        public void Right() => command.y -= 1f;
-
-        public float MaxSpeed => speed;
-
-        public void Navigate(float drive, float turnRate)
-        {
-            navigationDrive = Mathf.Clamp(drive, -1f, 1f);
-            navigationTurnRate = turnRate;
-            navigationRequested = true;
-        }
-
-        public void StopNavigating()
-        {
-            navigationRequested = false;
-            navigationDrive = 0f;
-            navigationTurnRate = 0f;
-        }
+        public void Forward() => Forward(1);
+        public void Back() => Back(1);
+        public void Left() => Left(1);
+        public void Right() => Right(1);
+        public void Forward(float power) => command.x += Mathf.Clamp01(power);
+        public void Back(float power) => command.x -= Mathf.Clamp01(power);
+        public void Left(float power) => command.y += Mathf.Clamp01(power);
+        public void Right(float power) => command.y -= Mathf.Clamp01(power);
+        public void Brake(float power) => brakeCommand = Mathf.Max(brakeCommand, Mathf.Clamp01(power));
+        public float CurrentSpeed => body.linearVelocity.magnitude;
 
         private void FixedUpdate()
         {
-            bool navigating = navigationRequested;
-            navigationRequested = false;
-            float drive = navigating ? navigationDrive : Mathf.Clamp(command.x, -1f, 1f);
+            float brake = brakeCommand;
+            float drive = Mathf.Clamp(command.x, -1f, 1f);
             float turn = Mathf.Clamp(command.y, -1f, 1f);
             command = Vector2.zero;
+            brakeCommand = 0;
 
-            if ((drive != 0f || turn != 0f || navigationTurnRate != 0f) && body.IsSleeping())
+            if ((drive != 0 || turn != 0 || brake != 0) && body.IsSleeping())
                 body.WakeUp();
 
             Vector2 forward = transform.right;
             float currentSpeed = Vector2.Dot(body.linearVelocity, forward);
-            float nextSpeed = CalculateSpeed(currentSpeed, drive, Time.fixedDeltaTime);
-
-            // Останавливаемся только если реально нет команды.
-            // При переключении вперёд/назад через ноль не сбрасываем навигацию.
-            if (nextSpeed == 0f && Mathf.Abs(drive) < 0.001f && Mathf.Abs(turn) < 0.001f
-                && Mathf.Abs(navigationTurnRate) < 0.001f)
+            float nextSpeed = CalculateSpeed(currentSpeed, drive, brake, Time.fixedDeltaTime);
+            if (nextSpeed == 0f)
             {
                 StopMoving();
                 return;
             }
 
             Vector2 moveDir = forward * Mathf.Sign(nextSpeed);
-            float effectiveTurn;
-            float angularVel;
-
-            if (navigating)
-            {
-                float turnSpeed = Mathf.Max(Mathf.Abs(nextSpeed), 1.5f);
-                float maxTurnRate = turnSpeed / turnRadius * Mathf.Rad2Deg;
-                angularVel = Mathf.Clamp(navigationTurnRate, -maxTurnRate, maxTurnRate);
-                effectiveTurn = Mathf.Abs(angularVel) < 0.01f ? 0f : Mathf.Sign(angularVel);
-            }
-            else
-            {
-                effectiveTurn = nextSpeed < 0f ? -turn : turn;
-                angularVel = turn * (nextSpeed / turnRadius) * Mathf.Rad2Deg;
-            }
-
+            float effectiveTurn = nextSpeed < 0f ? -turn : turn;
+            float angularVel = turn * (nextSpeed / turnRadius) * Mathf.Rad2Deg;
             Vector2 finalVelocity = forward * nextSpeed;
 
             ProcessWallContact(moveDir, effectiveTurn, ref angularVel, ref finalVelocity);
@@ -130,8 +100,13 @@ namespace Navigation
             body.angularVelocity = angularVel;
         }
 
-        private float CalculateSpeed(float currentSpeed, float drive, float deltaTime)
+        private float CalculateSpeed(float currentSpeed, float drive, float brake, float deltaTime)
         {
+            // Сильный тормоз подавляет тягу. Слабый снижает целевую скорость.
+            if (brake >= .65f || (drive == 0 && brake > 0))
+                return Mathf.MoveTowards(currentSpeed, 0, Mathf.Lerp(coastDeceleration, braking, brake) * deltaTime);
+
+            drive *= 1 - brake;
             if (drive == 0f)
                 return Mathf.MoveTowards(currentSpeed, 0f, coastDeceleration * deltaTime);
 
@@ -139,7 +114,7 @@ namespace Navigation
                 return Mathf.MoveTowards(currentSpeed, 0f, braking * deltaTime);
 
             float targetSpeed = drive * (drive > 0f ? speed : reverseSpeed);
-            return Mathf.MoveTowards(currentSpeed, targetSpeed, acceleration * deltaTime);
+            return Mathf.MoveTowards(currentSpeed, targetSpeed, Mathf.Lerp(acceleration, braking, brake) * deltaTime);
         }
 
         private void ProcessWallContact(Vector2 moveDir, float effectiveTurn, ref float angularVel, ref Vector2 velocity)
@@ -210,9 +185,7 @@ namespace Navigation
         public void StopMoving()
         {
             command = Vector2.zero;
-            navigationRequested = false;
-            navigationDrive = 0f;
-            navigationTurnRate = 0f;
+            brakeCommand = 0;
             if (body != null)
             {
                 body.linearVelocity = Vector2.zero;
