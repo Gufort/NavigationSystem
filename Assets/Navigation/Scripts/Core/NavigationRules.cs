@@ -73,6 +73,14 @@ namespace Navigation
             var offAxis = Rising("Angle.Offset", () => Math.Abs(car.Angle.Value), 2, 4);
             var goalLeft = Rising("Angle.Positive", () => car.Angle.Value, -1, 0);
             var moreLeft = Rising("Left.Wider", () => car.Left.Value - car.Right.Value, -.08f, .08f);
+            var bothWalls = !Rising("Corridor.BothWalls", () =>
+                Math.Max(car.Left.Value, car.Right.Value), .8f, 1.05f);
+            var bothSidesOpen = Rising("Corridor.BothSidesOpen", () =>
+                Math.Min(car.Left.Value, car.Right.Value), 1.05f, 1.25f);
+            var leftOpen = Rising("Corridor.LeftOpen", () => car.Left.Value, .9f, 1.05f);
+            var rightOpen = Rising("Corridor.RightOpen", () => car.Right.Value, .9f, 1.05f);
+            var exitLeft = leftOpen & right & goalLeft;
+            var exitRight = rightOpen & left & !goalLeft;
             // При равном зазоре ориентируемся на цель. В точной симметрии
             // оставляем приоритет слева, иначе противоположные рули гасят друг друга.
             var equalSpace = !Rising("Sides.Different", () => Math.Abs(car.Left.Value - car.Right.Value), .03f, .12f);
@@ -127,7 +135,10 @@ namespace Navigation
 
             var forward = !reverse & !stop;
             var cruise = forward & clear & !wall & !gap;
-            var seek = cruise & !(left | right);
+            var corridor = cruise & bothWalls;
+            // В коридоре не тянемся к цели сквозь боковую стену.
+            // Возобновляем целевое руление, когда открылась сторона цели.
+            var seek = (cruise & bothSidesOpen) | (cruise & (exitLeft | exitRight));
             var follow = forward & wall & !gap;
             var avoid = forward & !wall & !gap & (ahead | close);
             var bend = Is(car.Angle, "SharpLeft") | Is(car.Angle, "SharpRight");
@@ -142,11 +153,13 @@ namespace Navigation
                 new("danger", "Препятствие вплотную", forward & close, 1, neutral, hard),
                 new("caution", "Замедлиться перед препятствием", forward & ahead, 1, slow, soft),
                 new("gap", "Пройти через проём к цели", forward & gap & clear & far, 1, medium, none),
-                new("open", "Свободный путь", cruise & far & !bend, 1, fast, none),
-                new("bend", "Замедлиться на повороте", cruise & far & bend, 1, medium, none),
-                new("left-wall", "Отойти от левой стены", cruise & left & !right, 1, turnRight),
-                new("right-wall", "Отойти от правой стены", cruise & right & !left, 1, turnLeft),
-                new("corridor", "Узкий проход", cruise & left & right, 1, straight),
+                new("open", "Свободный путь", cruise & far & !bend & !corridor, 1, fast, none),
+                new("bend", "Замедлиться на повороте", cruise & far & bend & !corridor, 1, medium, none),
+                new("corridor-drive", "Медленно двигаться внутри коридора", corridor & far, 1, medium, none),
+                new("left-wall", "Отойти от левой стены",
+                    cruise & left & rightOpen, 1, turnRight),
+                new("right-wall", "Отойти от правой стены",
+                    cruise & right & leftOpen, 1, turnLeft),
                 new("pass-left", "Объезд слева", avoid & passLeft, 1, hardLeft),
                 new("pass-right", "Объезд справа", avoid & passRight, 1, hardRight),
                 new("rear-stop", "Сзади препятствие", reverse & behind, 1, neutral, straight, hard),
@@ -166,6 +179,18 @@ namespace Navigation
             }
 
             Steer("goal", seek, car.Angle);
+            // Разница боковых дальностей показывает, к какой стене машина ближе.
+            // Поворот включается только при заметном смещении; иначе держим прямой руль.
+            var centerLeft = Rising("Corridor.CenterLeft", () => car.Left.Value - car.Right.Value, .06f, .28f);
+            var centerRight = Rising("Corridor.CenterRight", () => car.Right.Value - car.Left.Value, .06f, .28f);
+            var centered = !Rising("Corridor.OffCenter", () =>
+                Math.Abs(car.Left.Value - car.Right.Value), .04f, .12f);
+            rules.Add(new Rule("corridor-center-left", "Сместиться к центру прохода влево",
+                corridor & centerLeft, 1, turnLeft));
+            rules.Add(new Rule("corridor-center-right", "Сместиться к центру прохода вправо",
+                corridor & centerRight, 1, turnRight));
+            rules.Add(new Rule("corridor-center-hold", "Держать центр прохода",
+                corridor & centered, 1, straight));
             var inside = !Rising("Goal.BeyondRange", () => car.Goal.Value / car.Range, .95f, 1.05f);
             Steer("approach", forward & gap & inside, car.ApproachAngle);
             var enter = forward & !inside;

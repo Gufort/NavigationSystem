@@ -12,6 +12,12 @@ EditorBuildSettings:
     path: Assets/Scenes/NavigationScene.unity
     guid: 10981934a6019c74188b403134f08f16
   - enabled: 1
+    path: Assets/Scenes/NavigationScene 1.unity
+    guid: 69ca100a4c43d610b9292f0b86bcd702
+  - enabled: 1
+    path: Assets/Scenes/NavigationScene 2.unity
+    guid: 1e841d390b6481409b110b2f4d649229
+  - enabled: 1
     path: Assets/Scenes/MapEditor.unity
     guid: c108a677b00f4bb789ae55193074055e
   m_configObjects:

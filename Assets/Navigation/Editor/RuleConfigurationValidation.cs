@@ -133,6 +133,29 @@ namespace Navigation.Editor
             fuzzy.Reset();
             Require(Step(-2).Steering < -.5f, "Equal clearance should favor the goal side");
 
+            // Коридор: не поворачивать сквозь стену к боковой цели, центрироваться,
+            // а у открывшегося выхода снова учитывать направление цели.
+            fuzzy.Reset();
+            for (int i = 0; i < road.Length; i++)
+                road[i] = new Sensor((i - 5) * 30, 3);
+            road[8] = new Sensor(90, .6f);
+            road[2] = new Sensor(-90, .6f);
+            var corridor = Step(60, 8);
+            Require(Math.Abs(corridor.Steering) < .1f && corridor.Drive > .2f,
+                "Hold a straight course inside a narrow corridor");
+
+            road[8] = new Sensor(90, .5f);
+            road[2] = new Sensor(-90, .75f);
+            Require(Step(0, 8).Steering < -.3f, "Center away from the nearer left wall");
+
+            road[8] = new Sensor(90, 3);
+            road[2] = new Sensor(-90, .6f);
+            Require(Step(60, 8).Steering > .2f, "Turn toward the open left corridor exit");
+
+            road[8] = new Sensor(90, .6f);
+            road[2] = new Sensor(-90, 3);
+            Require(Step(-60, 8).Steering < -.2f, "Turn toward the open right corridor exit");
+
             foreach (float front in new[] { .2f, .6f, 1f, 1.8f, 3f })
             foreach (float side in new[] { .2f, .6f, 3f })
             foreach (float distance in new[] { .4f, .6f, 1f, 2f, 9f })
