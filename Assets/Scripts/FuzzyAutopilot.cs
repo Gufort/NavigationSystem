@@ -14,15 +14,12 @@ namespace Navigation
         [SerializeField] private Transform goal;
         [SerializeField] private TMP_Text startLabel;
         [SerializeField, Min(0.05f)] private float arrivalDistance = 0.5f;
-        [SerializeField, Min(0.1f)] private float recoverySeconds = 1f;
-        [SerializeField, Min(0.1f)] private float stuckSeconds = 0.6f;
 
         private readonly List<Sensor> sensorsCache = new List<Sensor>();
         private CarMovement movement;
         private CarWasd manual;
         private FuzzyController fuzzy;
         private bool navigating;
-        private Vector2 lastGoalPosition;
         private string lastDiagnostic;
 
         public bool Navigating => navigating;
@@ -31,7 +28,6 @@ namespace Navigation
         public float GoalAngle { get; private set; }
         public float GoalDistance { get; private set; }
         public bool Arrived => fuzzy != null && fuzzy.Arrived;
-        public bool Recovering => fuzzy != null && fuzzy.FollowingWall;
 
         private void Awake()
         {
@@ -50,7 +46,6 @@ namespace Navigation
             }
 
             LoadRules();
-            lastGoalPosition = goal != null ? (Vector2)goal.position : Vector2.zero;
             UpdateStartLabel();
         }
 
@@ -72,7 +67,7 @@ namespace Navigation
             try
             {
                 fuzzy = new FuzzyController(RuleConfiguration.LoadDefault(),
-                    sensors != null ? sensors.Range : 3f, stuckSeconds, recoverySeconds, arrivalDistance);
+                    sensors != null ? sensors.Range : 3f, arrivalDistance);
                 ConfigurationError = null;
                 return true;
             }
@@ -105,7 +100,6 @@ namespace Navigation
             }
 
             navigating = true;
-            lastGoalPosition = (Vector2)goal.position;
 
             if (manual != null)
                 manual.enabled = false;
@@ -147,17 +141,10 @@ namespace Navigation
             }
 
             Vector2 target = goal.position;
-            if ((target - lastGoalPosition).sqrMagnitude > .0004f)
-            {
-                ResetController();
-                lastGoalPosition = target;
-            }
-
             Vector2 toGoal = target - (Vector2)transform.position;
             GoalDistance = toGoal.magnitude;
             GoalAngle = Vector2.SignedAngle(transform.right, toGoal);
-            Control command = fuzzy.Evaluate(sensorsCache, GoalAngle, GoalDistance,
-                Time.fixedDeltaTime, movement.CurrentSpeed);
+            Control command = fuzzy.Evaluate(sensorsCache, GoalAngle, GoalDistance);
             if (fuzzy.Diagnostic != null && fuzzy.Diagnostic != lastDiagnostic)
                 Debug.LogWarning(fuzzy.Diagnostic, this);
             lastDiagnostic = fuzzy.Diagnostic;

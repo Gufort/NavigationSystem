@@ -29,21 +29,15 @@ namespace Navigation
         public Control Result { get; private set; }
 
         private readonly RuleConfiguration config;
-        internal readonly float Range, StuckSeconds, ReverseSeconds, ArrivalDistance;
+        internal readonly float Range, ArrivalDistance;
         internal readonly float[] Distances = new float[12];
         internal float RearAxis => Distances[11];
-        internal float LeftGap, RightGap, StationaryTime, ReverseTime, NoProgress;
-        internal float Progress => entryDistance - Goal.Value;
-        internal float Closest { get; private set; }
-        private float bestDistance, entryDistance, lastAngle;
+        internal float LeftGap, RightGap;
 
-        public FuzzyController(RuleConfiguration config, float range = 3, float stuckSeconds = .6f,
-            float reverseSeconds = 1, float arrivalDistance = .5f)
+        public FuzzyController(RuleConfiguration config, float range = 3, float arrivalDistance = .5f)
         {
             this.config = config;
             Range = range;
-            StuckSeconds = stuckSeconds;
-            ReverseSeconds = reverseSeconds;
             ArrivalDistance = arrivalDistance;
             Front = config.Obstacle("Front", range);
             Left = config.Obstacle("Left", range);
@@ -68,8 +62,6 @@ namespace Navigation
 
         public void Reset()
         {
-            StationaryTime = ReverseTime = NoProgress = lastAngle = entryDistance = 0;
-            Closest = bestDistance = float.PositiveInfinity;
             Result = default;
             Diagnostic = null;
             foreach (var fact in facts) fact.Reset();
@@ -79,22 +71,19 @@ namespace Navigation
             foreach (var rule in Rules) rule.Strength = 0;
         }
 
-        public Control Evaluate(IReadOnlyList<Sensor> sensors, float angle, float distance, float dt, float speed)
+        public Control Evaluate(IReadOnlyList<Sensor> sensors, float angle, float distance)
         {
             ReadSensors(sensors);
             Goal.Fuzzify(distance);
             angle %= 360;
             if (angle > 180) angle -= 360;
             if (angle < -180) angle += 360;
-            // Устойчивый знак на шве углов при дрожании измерения.
-            if (Math.Abs(angle) >= 175 && Math.Abs(lastAngle) >= 175)
-                angle = Math.Sign(lastAngle) * Math.Abs(angle);
-            lastAngle = angle;
+            // Обе стороны шва соответствуют цели прямо сзади.
+            if (Math.Abs(angle) >= 175) angle = 180;
             Angle.Fuzzify(angle);
             ApproachAngle.Fuzzify(Math.Clamp(angle * Range / Math.Max(distance, ArrivalDistance), -180, 180));
-            UpdateHistory(dt, speed);
 
-            foreach (var fact in facts) fact.Advance();
+            foreach (var fact in facts) fact.Reset();
             foreach (var output in Outputs) output.Clear();
             foreach (var rule in Rules) rule.Apply();
             Result = new Control(Drive.Defuzzify(0), Steering.Defuzzify(0), Brake.Defuzzify(1));
@@ -137,20 +126,6 @@ namespace Navigation
             Right.Fuzzify(Math.Min(Distances[2], Distances[3]));
             Rear.Fuzzify(Math.Min(RearAxis, Math.Min(Math.Min(Distances[0], Distances[1]),
                 Math.Min(Distances[9], Distances[10]))));
-        }
-
-        private void UpdateHistory(float dt, float speed)
-        {
-            Closest = Math.Min(Closest, Goal.Value);
-            StationaryTime = speed < .08f && Reverse.Degree < .5f ? StationaryTime + dt : 0;
-            ReverseTime = Reverse.Degree >= .5f ? ReverseTime + dt : 0;
-            if (Wall.Degree < .5f) entryDistance = Goal.Value;
-            if (Goal.Value < bestDistance - .1f || (Wall.Previous >= .5f && Wall.Degree < .5f))
-            {
-                bestDistance = Goal.Value;
-                NoProgress = 0;
-            }
-            else NoProgress += dt;
         }
     }
 }

@@ -42,17 +42,10 @@ namespace Navigation
     {
         public readonly string Name;
         public float Degree { get; internal set; }
-        public float Previous { get; private set; }
 
         public Fact(string name) => Name = name;
 
-        internal void Advance()
-        {
-            Previous = Degree;
-            Degree = 0;
-        }
-
-        internal void Reset() => Previous = Degree = 0;
+        internal void Reset() => Degree = 0;
     }
 
     public sealed class Term : Fact

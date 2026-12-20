@@ -387,9 +387,6 @@ MonoBehaviour:
   goal: {fileID: 674840881}
   startLabel: {fileID: 3300000132}
   arrivalDistance: 0.5
-  recoverySpeed: 0.7
-  recoverySeconds: 1
-  stuckSeconds: 0.6
 --- !u!50 &161915863
 Rigidbody2D:
   serializedVersion: 5
