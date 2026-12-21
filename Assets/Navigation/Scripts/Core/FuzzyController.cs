@@ -34,6 +34,9 @@ namespace Navigation
         internal float RearAxis => Distances[11];
         internal float LeftGap, RightGap, StationaryTime, ReverseTime, NoProgress;
         internal float PathForward, PathLeft, PathRight;
+        internal float NoseClearance;
+        internal float GoalClearance;
+        internal float ReverseLeft, ReverseRight;
         internal float Progress => entryDistance - Goal.Value;
         internal float Closest { get; private set; }
         private float bestDistance, entryDistance, lastAngle;
@@ -85,8 +88,13 @@ namespace Navigation
             => Evaluate(sensors, angle, distance, dt, speed, 0, 0, 0);
 
         public Control Evaluate(IReadOnlyList<Sensor> sensors, float angle, float distance, float dt, float speed,
-            float pathForward, float pathLeft, float pathRight)
+            float pathForward, float pathLeft, float pathRight, float noseClearance = float.PositiveInfinity,
+            float reverseLeft = 0, float reverseRight = 0, float goalClearance = -1)
         {
+            GoalClearance = goalClearance;
+            ReverseLeft = reverseLeft;
+            ReverseRight = reverseRight;
+            NoseClearance = noseClearance;
             PathForward = Math.Clamp(pathForward, 0, Range);
             PathLeft = Math.Clamp(pathLeft, 0, Range);
             PathRight = Math.Clamp(pathRight, 0, Range);

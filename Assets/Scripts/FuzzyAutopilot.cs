@@ -21,6 +21,7 @@ namespace Navigation
         private CarMovement movement;
         private CarWasd manual;
         private FuzzyController fuzzy;
+        private LineRenderer goalPointer;
         private bool navigating;
         private Vector2 lastGoalPosition;
         private string lastDiagnostic;
@@ -62,6 +63,7 @@ namespace Navigation
 
         private void OnDisable()
         {
+            if (goalPointer != null) goalPointer.enabled = false;
             if (movement != null)
                 movement.PositionReset -= ResetController;
             if (navigating) StopNavigation();
@@ -129,6 +131,53 @@ namespace Navigation
             lastDiagnostic = null;
         }
 
+        private Vector2 ReadGoal()
+        {
+            Vector2 toGoal = goal.position - transform.position;
+            GoalDistance = toGoal.magnitude;
+            GoalAngle = Vector2.SignedAngle(transform.right, toGoal);
+            return toGoal;
+        }
+
+        private void LateUpdate()
+        {
+            // Указатель работает и при ручном управлении, и на паузе.
+            Vector2 delta = goal != null ? ReadGoal() : Vector2.zero;
+            if (goal == null || GoalDistance <= arrivalDistance || sensors == null || !sensors.isActiveAndEnabled)
+            {
+                if (goalPointer != null) goalPointer.enabled = false;
+                return;
+            }
+
+            if (goalPointer == null)
+            {
+                var ray = sensors.GetComponentInChildren<SpriteRenderer>();
+                if (ray == null) return;
+                goalPointer = new GameObject("Goal pointer").AddComponent<LineRenderer>();
+                goalPointer.transform.SetParent(transform, false);
+                goalPointer.sharedMaterial = ray.sharedMaterial;
+                goalPointer.sortingLayerID = ray.sortingLayerID;
+                goalPointer.sortingOrder = 10;
+                goalPointer.startColor = goalPointer.endColor = new Color32(143, 42, 211, 255);
+                goalPointer.widthMultiplier = .06f;
+                goalPointer.numCapVertices = goalPointer.numCornerVertices = 3;
+                goalPointer.positionCount = 5;
+            }
+
+            goalPointer.enabled = true;
+            Vector2 origin = transform.position;
+            Vector2 direction = delta.normalized;
+            float length = Mathf.Min(GoalDistance, 1.65f);
+            Vector2 tip = origin + direction * length;
+            Vector2 neck = tip - direction * .24f;
+            Vector2 wing = Vector2.Perpendicular(direction) * .14f;
+            goalPointer.SetPosition(0, origin + direction * Mathf.Min(.55f, length * .35f));
+            goalPointer.SetPosition(1, tip);
+            goalPointer.SetPosition(2, neck + wing);
+            goalPointer.SetPosition(3, tip);
+            goalPointer.SetPosition(4, neck - wing);
+        }
+
         private void FixedUpdate()
         {
             if (!navigating) return;
@@ -153,12 +202,11 @@ namespace Navigation
                 lastGoalPosition = target;
             }
 
-            Vector2 toGoal = target - (Vector2)transform.position;
-            GoalDistance = toGoal.magnitude;
-            GoalAngle = Vector2.SignedAngle(transform.right, toGoal);
+            Vector2 toGoal = ReadGoal();
             Control command = fuzzy.Evaluate(sensorsCache, GoalAngle, GoalDistance,
                 Time.fixedDeltaTime, movement.CurrentSpeed,
-                sensors.ForwardPathClearance, sensors.LeftPathClearance, sensors.RightPathClearance);
+                sensors.ForwardPathClearance, sensors.LeftPathClearance, sensors.RightPathClearance,
+                sensors.NoseClearance, sensors.ReverseLeft, sensors.ReverseRight, sensors.GoalClearance(toGoal));
             if (fuzzy.Diagnostic != null && fuzzy.Diagnostic != lastDiagnostic)
                 Debug.LogWarning(fuzzy.Diagnostic, this);
             lastDiagnostic = fuzzy.Diagnostic;

@@ -42,8 +42,14 @@ namespace Navigation.Editor
             new Rule("single", "test", a, 1, first).Apply();
             Close(output.Defuzzify(0), .3f);
 
-            Control Step(float angle = 0, float distance = 10, float speed = 1) =>
-                fuzzy.Evaluate(road, angle, distance, .02f, speed);
+            Control Step(float angle = 0, float distance = 10, float speed = 1)
+            {
+                // В тестах без физической сцены задаём свободные пути по осевым лучам.
+                float forward = road[5].Distance > 2 ? 1.5f : 0;
+                float left = road[8].Distance > 2 ? forward : 0;
+                float right = road[2].Distance > 2 ? forward : 0;
+                return fuzzy.Evaluate(road, angle, distance, .02f, speed, forward, left, right);
+            }
             var open = Step();
             Require(open.Drive > .8f && open.Brake == 0, "Open road");
             Close(open.Steering, 0);
@@ -99,6 +105,24 @@ namespace Navigation.Editor
                 "Keep rounding the wall when the side rays lose contact");
             Step(15, 9);
             Require(!fuzzy.FollowingWall, "Return to goal when closer and facing a clear path");
+
+            // Полигон 02. По периметру машина удаляется от цели внутри тупика.
+            // Ближние лучи одинаковы до и после того, как открылся весь проход.
+            foreach (int side in new[] { -1, 1 })
+            {
+                fuzzy.Reset();
+                for (int i = 0; i < 310; i++) Step(150 * side, 5);
+                Control Perimeter(float clearance, float turnSpace) =>
+                    fuzzy.Evaluate(road, 85 * side, 9.6f, .02f, 1, 1.5f,
+                        side > 0 ? turnSpace : 0, side < 0 ? turnSpace : 0, .15f, .15f, .15f, clearance);
+                Perimeter(4, 1.5f);
+                Require(fuzzy.FollowingWall, "Distant wall still obstructs the goal");
+                Perimeter(9.6f, 0);
+                Require(fuzzy.FollowingWall, "Cannot leave wall without turning space");
+                var exitToGoal = Perimeter(9.6f, 1.5f);
+                Require(!fuzzy.FollowingWall && exitToGoal.Steering * side > .7f && exitToGoal.Drive > 0,
+                    "Leave the perimeter when the goal corridor opens");
+            }
 
             // Упёрлись в верхнюю стену. Справа открывается проход в сторону цели.
             fuzzy.Reset();
@@ -169,6 +193,76 @@ namespace Navigation.Editor
             var checkedTunnel = fuzzy.Evaluate(road, 35, 8, .02f, 1, .1f, 1.5f, .2f);
             Require(checkedTunnel.Drive > 0 && checkedTunnel.Steering > 0 && checkedTunnel.Brake < .65f,
                 "Choose the physically clear left path into a tunnel");
+
+            // У верхней стены левый проход виден, но для начала поворота нет места.
+            fuzzy.Reset();
+            road[6] = new Sensor(30, 3);
+            road[2] = new Sensor(-90, .86f);
+            road[3] = new Sensor(-60, .73f);
+            road[4] = new Sensor(-30, .82f);
+            road[5] = new Sensor(0, 1.35f);
+            var retreat = fuzzy.Evaluate(road, 33, 7.5f, .02f, 0, 0, 1.5f, 0, 0);
+            Require(retreat.Drive < 0 && retreat.Steering < 0, "Back away from an angled wall");
+            fuzzy.Reset();
+            road[11] = new Sensor(180, .8f);
+            Require(fuzzy.Evaluate(road, 33, 7.5f, .02f, 0, 0, 1.5f, 0, 0).Drive >= 0,
+                "Blocked nose must not override rear clearance");
+            // Лабиринт. Перед следующей перегородкой ещё можно повернуть
+            // на ходу, не дожидаясь сближения с ней вплотную.
+            foreach (int side in new[] { -1, 1 })
+            {
+                fuzzy.Reset();
+                var maze = new[] { new Sensor(0, 2.2f), new Sensor(-90 * side, 1.3f) };
+                var enter = fuzzy.Evaluate(maze, 3 * side, 9.8f, .02f, 1.5f,
+                    1.3f, 1.4f, 1.4f, .15f, .15f, .15f, 1.7f);
+                Require(enter.Drive > 0 && enter.Steering * side > .7f, "Start turning before the partition");
+                var bend = fuzzy.Evaluate(maze, -18 * side, 9.2f, .02f, 1.2f,
+                    .75f, .9f, .9f, .15f, .15f, .15f, 1.2f);
+                Require(bend.Drive > 0 && bend.Steering * side > .7f, "Do not steer back into the corner");
+                var exit = fuzzy.Evaluate(Array.Empty<Sensor>(), -70 * side, 8, .02f, 1,
+                    1.5f, 1.5f, 1.5f, .15f, .15f, .15f, 3);
+                Require(exit.Drive > 0 && exit.Steering * side < -.7f, "Turn toward the clear goal bearing");
+            }
+
+            // На пологом подходе к стене прежняя сторона объезда не должна
+            // гасить крутой поворот в единственный свободный проход.
+            foreach (int side in new[] { -1, 1 })
+            {
+                fuzzy.Reset();
+                var previous = new[] { new Sensor(-90 * side, .6f), new Sensor(-30 * side, .75f), new Sensor(0, 1.3f) };
+                for (int i = 0; i < 310; i++)
+                    fuzzy.Evaluate(previous, 45 * side, 11, .02f, 1);
+                var grazing = new[]
+                {
+                    new Sensor(0, 1.95f), new Sensor(30 * side, .83f), new Sensor(60 * side, .64f),
+                    new Sensor(90 * side, .66f), new Sensor(120 * side, .94f), new Sensor(180, 2.2f)
+                };
+                var turn = fuzzy.Evaluate(grazing, -29 * side, 10.5f, .02f, 0,
+                    0, side < 0 ? 1.5f : 0, side > 0 ? 1.5f : 0, .15f, .15f, .15f);
+                Require(turn.Drive > 0 && turn.Steering * side < -.8f, "Steer sharply away from a grazing wall");
+            }
+
+            // В углу диагональный луч видит боковую стену, одна дуга отхода свободна.
+            foreach (int side in new[] { -1, 1 })
+            {
+                fuzzy.Reset();
+                for (int i = 0; i < road.Length; i++)
+                    road[i] = new Sensor((i - 5) * 30, 3);
+                road[5] = new Sensor(0, .8f);
+                road[5 + 3 * side] = new Sensor(90 * side, .6f);
+                road[5 + 4 * side] = new Sensor(120 * side, .61f);
+                Control Corner() => fuzzy.Evaluate(road, 60 * side, 3, .02f, 0, 0, 0, 0, 0,
+                    side < 0 ? .15f : 0, side > 0 ? .15f : 0);
+                for (int i = 0; i < 65; i++)
+                {
+                    var command = Corner();
+                    Require(command.Drive < 0 && command.Steering * side < 0, "Take the free reverse arc");
+                }
+                road[11] = new Sensor(180, .85f);
+                Require(Corner().Drive >= 0, "Stop backing before the opposite wall");
+            }
+            for (int i = 0; i < road.Length; i++)
+                road[i] = new Sensor((i - 5) * 30, 3);
 
             foreach (float front in new[] { .2f, .6f, 1f, 1.8f, 3f })
             foreach (float side in new[] { .2f, .6f, 3f })

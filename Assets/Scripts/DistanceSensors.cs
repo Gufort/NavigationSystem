@@ -16,6 +16,7 @@ namespace Navigation
         private readonly List<RaycastHit2D> hits = new List<RaycastHit2D>(8);
         private readonly RaycastHit2D[] pathHits = new RaycastHit2D[16];
         private Rigidbody2D vehicle;
+        private CarMovement movement;
         private Collider2D vehicleCollider;
         private BoxCollider2D vehicleBox;
         private SpriteRenderer[] rays;
@@ -44,10 +45,14 @@ namespace Navigation
         public float ForwardPathClearance { get; private set; }
         public float LeftPathClearance { get; private set; }
         public float RightPathClearance { get; private set; }
+        public float NoseClearance { get; private set; }
+        public float ReverseLeft { get; private set; }
+        public float ReverseRight { get; private set; }
 
         private void OnEnable()
         {
             vehicle = GetComponentInParent<Rigidbody2D>();
+            movement = GetComponentInParent<CarMovement>();
             vehicleCollider = vehicle != null ? vehicle.GetComponent<Collider2D>() : null;
             vehicleBox = vehicle != null ? vehicle.GetComponent<BoxCollider2D>() : null;
             rays = GetComponentsInChildren<SpriteRenderer>();
@@ -98,9 +103,27 @@ namespace Navigation
                 ray.color = color;
             }
 
+            NoseClearance = movement != null ? movement.ForwardClearance(.15f) : .15f;
+            ReverseLeft = movement != null ? movement.ReverseClearance(.15f, .9f) : 0;
+            ReverseRight = movement != null ? movement.ReverseClearance(.15f, -.9f) : 0;
             ForwardPathClearance = ProbePath(0);
             LeftPathClearance = ProbePath(pathProbeAngle);
             RightPathClearance = ProbePath(-pathProbeAngle);
+        }
+
+        // Указатель проверяет полосу шириной с кузов до самой цели.
+        // Дальность остальных датчиков остаётся прежней.
+        public float GoalClearance(Vector2 toGoal)
+        {
+            float distance = toGoal.magnitude;
+            if (distance <= 0f) return 0f;
+            float radius = vehicleBox != null
+                ? vehicleBox.size.y * Mathf.Abs(vehicleBox.transform.lossyScale.y) * .5f : 0f;
+            Physics2D.CircleCast(transform.position, radius, toGoal.normalized, filter, hits, distance);
+            foreach (var hit in hits)
+                if (vehicle == null || hit.rigidbody != vehicle)
+                    return hit.distance;
+            return distance;
         }
 
         private float ProbePath(float relativeAngle)
